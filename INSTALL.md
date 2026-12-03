@@ -12,10 +12,10 @@ project_dir="$PWD"
 stage=$(mktemp -d)
 (
   cd "$stage"
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/325245ebb2cbef81aaed84e006c71775b1abee3c/install.sh" -o install.sh
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/325245ebb2cbef81aaed84e006c71775b1abee3c/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
-  echo "3634f2d2cdd7f7d6c2be2fa268f046031ffb46059879f8ea5f8c9279e23c7790  install.sh" | shasum -a 256 -c -
-  echo "e06c7290d5e9e47cb12178c13f16faeca31625ac833751a8035d379f5ec5953f  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/cbade8b7d132296034710bb64f17c1ebde21917b/install.sh" -o install.sh
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/cbade8b7d132296034710bb64f17c1ebde21917b/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
+  echo "2761cb4e6a2a333c75feb3d05568611b2f358a470e981fc7bff2dcd0e1914fff  install.sh" | shasum -a 256 -c -
+  echo "90f024c3bb422d6dc7cf028b2c7754750f196302b3ff535ef94e0404a96fbf2a  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
   /bin/sh install.sh "$project_dir"
 )
 ```
@@ -42,3 +42,12 @@ If the user asked to create a skill, immediately run `.skill-sdk/bin/sdk author 
 Run the download and install block in the same project, then run `.skill-sdk/bin/sdk init` to refresh its managed instructions. Keep existing project settings and documents. Use `author status` and `author show` to resume a pending document at its current revision.
 
 In version 0.2.0 new skills ship an executable POSIX Shell entry under `scripts/<skill-name>.sh`. When upgrading an existing authored skill, update its SKILL.md to call that local entry for activation and subsequent operations, increment its package version, and rebuild and reinstall it. For older packages with a custom Python entry, the new installer supplies a local shell wrapper. Published versions keep their original instructions.
+
+Version 0.2.1 requires a reviewed author handoff before packaging. In an existing
+project, run `author status <skill>` and continue at `next_stage`. Bring existing
+drafts and chat decisions into the matching documents. Reuse an approval only
+when its text and scope match. After the author source, record the personalization
+review. After the map, use `author guide decomposition` to connect selected
+stories to ordered steps and template values. The build compares those decisions
+with the actual configuration and files. Earlier published skill packages keep
+their version until you rebuild and reinstall a new package.
