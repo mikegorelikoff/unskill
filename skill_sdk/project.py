@@ -30,7 +30,8 @@ versions. Record the original reply if that exact complete text was already
 approved in the conversation. Do not poll for approvals again to backfill a log.
 If coverage or text differs, show the change and ask about that difference. Write UX and architecture from that version. Link selected
 stories to both. Write the full author source (about 12,000 words), review
-each proposed placeholder independently, then agree on the map, step contracts,
+each proposed placeholder independently and record the personalization review.
+Agree on the map, record the decomposition using author guide decomposition, then review step contracts,
 final response contract and package inventory. Use `author guide KEY` for the
 current stage. Cite the conflicting excerpts and request reconciliation when
 two requirements disagree. For human decisions, show the full version in this chat and wait for the user.

@@ -190,6 +190,8 @@ def _write_member(archive, name, data):
 
 def build(source: Path, output: Path, python: Path | None = None, *,
           expected_inventories=None, expected_root=None) -> Path:
+    if not expected_inventories or expected_root is None or any(v is None for v in expected_inventories.values()):
+        raise ValueError("Build requires the approved author handoff for each skill. Run the build command in the author project.")
     return _build(Path(source).resolve(), Path(output), python, expected_inventories, expected_root)
 
 

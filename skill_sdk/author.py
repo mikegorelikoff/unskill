@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 
+from . import decomposition
 from .project import atomic, inside, locked, settings, slug
 from .review_client import current, digest, lookup
 from .review_host import ReviewLedger
@@ -15,10 +16,11 @@ from .review_host import ReviewLedger
 KINDS = {
     "brief": "Product Brief", "ux": "UX Scenario", "architecture": "Architecture",
     "story": "User Story", "section": "Brief Section", "source": "Author Source",
+    "personalization": "Source Personalization Review", "decomposition": "Workflow Decomposition",
     "map": "Workflow Map", "step": "Step Contract", "final": "Final Contract",
     "proposal": "Personalization Proposal", "package": "Package Inventory", "conflict":"Reconciliation",
 }
-SINGLES = {"brief", "ux", "architecture", "source", "map", "final", "package"}
+SINGLES = {"brief", "ux", "architecture", "source", "personalization", "map", "decomposition", "final", "package"}
 GUIDE = {
     "section": "Ask for one missing detail. Show the complete section again after each edit.",
     "brief": "Assemble the accepted sections in order. Resolve discrepancies before requesting approval.",
@@ -26,6 +28,8 @@ GUIDE = {
     "architecture": "Link each decision to the brief and explain how it supports the user experience.",
     "story": "Specify the actor, outcome, acceptance criteria and supporting evidence.",
     "source": "Write the full author SKILL.md, aiming for 12,000 words. Present one replacement at a time with the original passage, value source and effect.",
+    "decomposition": decomposition.GUIDE,
+    "personalization": "Review the full author source with the user. For each candidate show its original passage, replacement, value source and effect. Apply accepted proposals to the source with author apply. Record retained literals and why. If there are no candidates, explain why and review that conclusion.",
     "map": "Show the complete route including branches, dependencies, revisions and handoffs.",
     "conflict": "Check both excerpts and the decision for these exact versions.",
     "package": "Compare the package inventory with the approved contracts.",
@@ -128,8 +132,10 @@ AFTER_APPROVAL = {
     "architecture": "Check the UX scenario. Draft and present it if outstanding; when both designs are approved, start the first selected story.",
     "story": "Draft the next selected story. When the selected stories are approved, start the full author source.",
     "proposal": "Apply the approved replacement and present the updated source for review.",
-    "source": "Draft and present the workflow map from the approved source.",
-    "map": "Draft the first outstanding step contract from the map and present it.",
+    "source": "Review the source personalization decisions and present the personalization record.",
+    "personalization": "Draft and present the workflow map from the reviewed source.",
+    "decomposition": "Present the first outstanding step contract from the approved decomposition.",
+    "map": "Use author guide decomposition. Break down the selected stories and review the step order, returns and template bindings.",
     "step": "Draft the next outstanding step contract or, after the last step, present the final response contract.",
     "final": "Prepare the package files and run author handoff to present the inventory.",
     "package": "Build the approved package and deliver the installer and installation prompt.",
@@ -137,10 +143,13 @@ AFTER_APPROVAL = {
 }
 
 
-def approved(root, key, seen=None):
+def approved(root, key, seen=None, verified=None):
+    verified = {} if verified is None else verified
     seen = set() if seen is None else seen
     if key in seen:
         raise ValueError("Circular document link")
+    if key in verified:
+        return verified[key]
     meta, text = load(root, key)
     display = presentation(key, meta, text)
     proof = receipt(root, key, digest(display))
@@ -150,9 +159,10 @@ def approved(root, key, seen=None):
     if reconciliation_refs(root,key,dependencies(key, keys)) != keys:
         raise ValueError(f"Incomplete dependency pins for {key}")
     for parent in meta.get("inputs", []):
-        current = approved(root, parent["key"], seen | {key})
+        current = approved(root, parent["key"], seen | {key}, verified)
         if (parent["event"], parent["sha256"]) != (current["message_id"], current["sha256"]):
             raise ValueError(f"Changed basis {parent['key']}: reconcile {key} again")
+    verified[key] = proof
     return proof
 
 
@@ -160,7 +170,7 @@ def dependencies(key, refs):
     typ = kind(key)
     required = {
         "section": [], "ux": ["brief"], "architecture": ["brief"],
-        "story": ["brief", "ux", "architecture"], "map": ["source"], "step": ["map"],
+        "story": ["brief", "ux", "architecture"], "personalization": ["source"], "decomposition": ["map"], "map": ["source"], "step": ["map"],
         "brief": [], "source": [], "proposal": [], "conflict": [], "final": ["map"], "package": ["source", "map", "final"],
     }[typ]
     refs = list(dict.fromkeys([*required, *refs]))
@@ -195,6 +205,13 @@ def draft(root, key, title, body, refs, *, whole_brief=False):
     if inside(root, filename(key)).exists():
         old_meta, old_body = load(root, key)
 
+    if key == "map":
+        refs = [*refs, "personalization"]
+    if kind(key) in ("step", "final"):
+        refs = [*refs, "decomposition"]
+        if key == "final":
+            approved(root, "decomposition")
+            refs.extend("step:" + name for name in read_plan(root)[0])
     refs = dependencies(key,refs)
     refs = reconciliation_refs(root,key,refs)
     inputs = []
@@ -213,6 +230,17 @@ def draft(root, key, title, body, refs, *, whole_brief=False):
             continue
         proof = approved(root, ref)
         inputs.append({"key": ref, "sha256": proof["sha256"], "event": proof["message_id"]})
+    if key == "personalization":
+        source_meta, _ = load(root, "source")
+        applied = {r["key"] for r in source_meta["inputs"]}
+        for path in sorted(root.glob("proposal-*.md")):
+            proposal = "proposal:" + path.stem[len("proposal-"):]
+            if receipt(root, proposal, None) and proposal not in applied:
+                raise ValueError(f"Apply the approved {proposal} before reviewing personalization")
+    if key == "decomposition" or kind(key) == "step":
+        plan = read_plan(root, body if key == "decomposition" else None)
+        if kind(key) == "step" and key.split(":", 1)[1] not in plan[0]:
+            raise ValueError(f"{key} is absent from the approved decomposition")
     unchanged = old_meta and (title, body, inputs) == (old_meta["title"], old_body, old_meta["inputs"])
     if whole_brief and unchanged:
         return old_meta
@@ -275,7 +303,21 @@ def handle(args):
                 proof, state = None, str(exc)
             docs.append({"key":key, "revision":meta["revision"], "status":state,
                          "event":proof["message_id"] if proof else None})
-        return {"documents":docs}
+        states = {d["key"]: d["status"] for d in docs}
+        stages = ["brief", "ux", "architecture"]
+        stories = [key for key in states if kind(key) == "story"]
+        if states.get("source") == "approved":
+            source, _ = load(root, "source")
+            stories = [r["key"] for r in source["inputs"] if kind(r["key"]) == "story"]
+        stages.extend(stories or ["story:<id>"])
+        stages.extend(["source", "personalization", "map", "decomposition"])
+        if states.get("decomposition") == "approved":
+            stages.extend("step:" + name for name in read_plan(root)[0])
+        stages.extend(["final", "package"])
+        pending = next((key for key in stages if states.get(key) != "approved"), None)
+        return {"documents":docs, "next_stage":pending or "build",
+                "instruction":GUIDE[kind(pending)] if pending and pending != "story:<id>" else
+                              GUIDE["story"] if pending else "Build the approved package."}
     if op == "handoff":
         return build_handoff(args.project, inside(args.project, Path("skills") / args.skill))
     key = args.key
@@ -450,16 +492,23 @@ def register(commands):
         p.set_defaults(handler=handle)
 
 
+def read_plan(root, body=None):
+    source, _ = load(root, "source")
+    stories = {r["key"] for r in source["inputs"] if kind(r["key"]) == "story"}
+    return decomposition.parse(body if body is not None else load(root, "decomposition")[1], stories)
+
+
 def build_handoff(project, source, required=True):
     """Match the author-approved package inventory with today's source bytes."""
     from . import workflow
     spec = workflow.load(source, authoring=True)
-    if not required and not inside(project, "sdk.kdl").is_file():
-        return None
+    if not inside(project, "sdk.kdl").is_file():
+        raise ValueError("Build from the initialized author project containing sdk.kdl")
     root = resource(project, spec["name"])
-    if not required and not root.exists():
-        return None
-    refs = ["source", "map", *("step:" + name for name in spec["steps"]), "final"]
+    approved(root, "brief")
+    approved(root, "decomposition")
+    decomposition.compare(read_plan(root), spec, source)
+    refs = ["source", "personalization", "map", "decomposition", *("step:" + name for name in spec["steps"]), "final"]
     records = {key: approved(root, key)["message_id"] for key in refs}
     inventory = {}
     for path in sorted(source.rglob("*")):
