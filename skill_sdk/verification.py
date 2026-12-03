@@ -129,9 +129,10 @@ def verify(archive: Path, expected: str) -> dict:
         installed = pack.resolve(project, name)
         if installed != pack.resolve(project, name, version):
             raise ValueError("Installed active version differs from release manifest")
-        script = project / ".agents/skills" / name / "scripts" / (name + ".py")
-        python = project / ".skill-sdk/python/bin/python3"
-        output = _run([python, "-IB", script, "--help"], project)
+        from .entrypoint import command
+        argv = command(installed,name,project)
+        script = Path(argv[-1])
+        output = _run([*argv, "--help"], project)
         if not all(word in output for word in ("activate", "resume", "submit")):
             raise ValueError(f"Installed skill entry did not expose the workflow commands: {script.name}")
         return {"status": "verified_local_install", "name": name, "version": version,

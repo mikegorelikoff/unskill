@@ -5,7 +5,7 @@ import os
 import subprocess
 import uuid
 
-from . import workflow as wf
+from . import entrypoint, workflow as wf
 from .kdl import dumps
 from .project import inside, settings
 from .state import State, FINAL_STEP
@@ -184,11 +184,8 @@ class Runtime:
                     n.args[0]: values[n.args[1]] for n in wf.of(step.children, "pass")
                 }
                 dep_root, _ = self.pack(dep, snap["pins"][dep])
-                python = self.project / ".skill-sdk/python/bin/python3"
                 argv = [
-                    str(python),
-                    "-IB",
-                    str(dep_root / f"scripts/{dep}.py"),
+                    *entrypoint.command(dep_root,dep,self.project),
                     "--project",
                     str(self.project),
                     "activate",
@@ -380,15 +377,10 @@ class Runtime:
                     contract=ctx["contract"],
                 )
                 try:
+                    argv = (["/bin/sh", str(script)] if script.suffix == ".sh" else
+                            [str(python), "-IB", "-c", runner, str(root / ".vendor"), str(script)])
                     proc = subprocess.run(
-                        [
-                            str(python),
-                            "-IB",
-                            "-c",
-                            runner,
-                            str(root / ".vendor"),
-                            str(script),
-                        ],
+                        argv,
                         input=json.dumps(payload),
                         text=True,
                         cwd=root,

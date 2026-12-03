@@ -71,6 +71,10 @@ def template_variants(pattern, step, fields):
 
 
 def load(root, *, authoring=False):
+    if authoring and (root / "SKILL.md").is_file():
+        instructions = material(root,"SKILL.md")
+        if ".skill-sdk/bin/sdk" in instructions or ".skill-sdk/python/bin/python" in instructions:
+            raise ValueError("SKILL.md must invoke the skill-local scripts/<name>.sh entry point")
     nodes = kdl.read(root / "config.kdl")
     name = slug(arg(unique(nodes, "name")))
     version = arg(unique(nodes, "version"))
@@ -91,8 +95,8 @@ def load(root, *, authoring=False):
     hooks = index(nodes, "hook")
     for key, node in hooks.items():
         script = node.props.get("script", "")
-        if not script.startswith("scripts/") or not script.endswith(".py"):
-            raise ValueError(f"{key}: expected a Python script in scripts/")
+        if not script.startswith("scripts/") or not script.endswith((".sh",".py")):
+            raise ValueError(f"{key}: expected a shell or Python script in scripts/")
         material(root, script)
     if not steps:
         raise ValueError("Workflow requires a step")

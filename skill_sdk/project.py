@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+from .entrypoint import SHELL_ENTRY
 from .kdl import Node, dumps, read
 
 START = "<!-- skill-sdk:start -->"
@@ -45,6 +46,8 @@ in references/. Bind each output template to a step. When a required option
 selects a format, use a template path such as templates/{{{{platform}}}}.md.
 Set submission="data" on output steps and submit their placeholder values via --data.
 
+Write skill instructions in English and localize user-facing content as requested.
+Use the skill-local shell script for all runtime commands in generated instructions.
 For installed workflows, open the skill's SKILL.md, activate a task and read
 the current step. Show the question followed by `menu_markdown` verbatim, including
 the current page, each `- [A] - description` choice and the available page links.
@@ -259,10 +262,10 @@ name: {name}
 description: Prepare a reviewed task result for the selected audience.
 ---
 
-Use the project runtime to launch this skill. From the project root run
+Resolve the following script relative to this SKILL.md. Use it for every step:
 
 ```sh
-.skill-sdk/python/bin/python3 .agents/skills/{name}/scripts/{name}.py activate --task "Task name"
+./scripts/{name}.sh activate --task "Task name"
 ```
 
 Follow each returned step in the same turn. When input is missing, ask the
@@ -271,9 +274,8 @@ missing question or perform the ready work. Ask for approval when presenting
 a human-reviewed result. Once complete, deliver the final text.
 """,
         )
-        atomic(
-            root / f"scripts/{name}.py",
-            f'from skill_sdk.cli import main\n\nif __name__ == "__main__":\n    raise SystemExit(main(default_skill="{name}"))\n',
-        )
+        entry = root / f"scripts/{name}.sh"
+        atomic(entry, SHELL_ENTRY)
+        entry.chmod(0o755)
         root.rename(dest)
     return dict(name=name, version=version, source=str(dest))

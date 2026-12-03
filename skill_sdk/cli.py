@@ -10,7 +10,7 @@ import subprocess
 import sys
 import zipfile
 
-from . import pack, workflow
+from . import __version__, pack, workflow
 from .project import atomic, initialize, locked, scaffold, settings
 from .runtime import Runtime
 
@@ -20,6 +20,7 @@ def command_parser(default_skill):
         prog=default_skill or "sdk",
         description="Author, package and run reviewed skill workflows.",
     )
+    p.add_argument("--version", action="version", version=f"unskill {__version__}")
     p.add_argument(
         "--project",
         type=Path,
