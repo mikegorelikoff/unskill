@@ -12,10 +12,10 @@ project_dir="$PWD"
 stage=$(mktemp -d)
 (
   cd "$stage"
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/a128d385e42300569bf027f4837142dc409163cb/install.sh" -o install.sh
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/a128d385e42300569bf027f4837142dc409163cb/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
-  echo "9f4e25bac4d0c4b62fcbaa3f49d7c7dc6d44bd27509d6c4d37e784a6d0cbf6c2  install.sh" | shasum -a 256 -c -
-  echo "4b789afead46972440dcdbbbe7d544ceba96bded53f46bb3dd5416e785364484  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/939e99806be8e6fbd15275c763eeacac7dd7b9c5/install.sh" -o install.sh
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/939e99806be8e6fbd15275c763eeacac7dd7b9c5/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
+  echo "d0f7bcce1706187b242c620c79a87ecd186a0caa506d421798153bc410c18fbe  install.sh" | shasum -a 256 -c -
+  echo "d6041b56c8c23944fc434369a1088759f7b39be091cba0567d5a399d7dce1fee  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
   /bin/sh install.sh "$project_dir"
 )
 ```
@@ -35,7 +35,7 @@ Initialization creates `sdk.kdl` and adds a managed section to `AGENTS.md`. The 
 
 ## 3. Start a skill
 
-If the user asked to create a skill, immediately run `.skill-sdk/bin/sdk author guide` and ask the question it returns. Show each pending version in the current chat. Wait for an explicit review decision on that version and record it using the returned arguments. In the same turn follow the next instruction, ask the next unanswered question directly, or deliver the finished result.
+If the user asked to create a skill, immediately run `.skill-sdk/bin/sdk author guide` and ask the question it returns. Show the pending document in the current chat. One explicit approval of the complete assembled brief covers the exact section versions it contains. Reuse an existing approval when its displayed text and scope match. Wait for an explicit review decision on that version and record it using the returned arguments. In the same turn follow the next instruction, ask the next unanswered question directly, or deliver the finished result.
 
 ## Upgrade an existing project
 
