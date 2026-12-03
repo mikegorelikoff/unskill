@@ -1,0 +1,361 @@
+"""Version-bound OKF authoring. Local frontmatter is a projection of host decisions."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import sys
+
+from .project import atomic, inside, locked, settings, slug
+from .review_client import current, digest, lookup
+
+
+KINDS = {
+    "brief": "Product Brief", "ux": "UX Scenario", "architecture": "Architecture",
+    "story": "User Story", "section": "Brief Section", "source": "Author Source",
+    "map": "Workflow Map", "step": "Step Contract", "final": "Final Contract",
+    "proposal": "Personalization Proposal", "package": "Package Inventory", "conflict":"Reconciliation",
+}
+SINGLES = {"brief", "ux", "architecture", "source", "map", "final", "package"}
+GUIDE = {
+    "section": "Уточни один недостающий факт. Покажи одну секцию целиком. После правки покажи новую версию.",
+    "brief": "Собери принятые секции в порядке документа. Сопоставь их и покажи расхождения до утверждения.",
+    "ux": "Опиши конкретный запрос, действие пользователя, наблюдаемый результат и путь возврата.",
+    "architecture": "Свяжи каждое решение с брифом и проверь, что оно обеспечивает UX.",
+    "story": "Назови участника, ожидаемый результат и проверяемые критерии со ссылками на основания.",
+    "source": "Оформи полное решение в авторском SKILL.md, ориентир 12 000 слов. Предлагай по одной подстановке с исходной строкой, вопросом или базовым значением и эффектом.",
+    "map": "Покажи карту целиком с ветками, зависимыми скиллами, возвратами и handoff.",
+    "conflict": "Проверь обе цитаты и решение для этой пары версий.",
+    "package": "Сверь состав пакета с утверждёнными контрактами.",
+    "proposal": "Покажи одну замену с источником значения и эффектом.",
+    "final": "Зафиксируй порядок, структуру и правила выдачи результата.",
+    "step": "Согласуй один шаг: вход, ожидаемая версия результата, получатель, хук и критерии приёмки.",
+}
+
+
+def kind(key):
+    first, sep, suffix = key.partition(":")
+    if first not in KINDS or (first in SINGLES and sep) or (first not in SINGLES and not sep):
+        raise ValueError(f"Unknown document identifier: {key}")
+    if sep:
+        slug(suffix)
+    return first
+
+
+def filename(key):
+    return "SKILL.md" if key == "source" else key.replace(":", "-") + ".md"
+
+
+def resource(project, skill):
+    config = settings(project)
+    if not slug(skill).startswith(config["name"] + "-"):
+        raise ValueError("Skill must use the project prefix")
+    return inside(project, Path(config["artifacts"]) / skill)
+
+
+def load(root, key):
+    kind(key)
+    path = inside(root, filename(key))
+    if not path.exists():
+        raise ValueError(f"Missing document: {key}")
+    raw = path.read_bytes().decode()
+    front, sep, body = raw.removeprefix("---\n").partition("\n---\n")
+    if not raw.startswith("---\n") or not sep:
+        raise ValueError(f"Invalid document: {key}")
+    meta = {}
+    for line in front.splitlines():
+        field, _, value = line.partition(": ")
+        meta[field] = json.loads(value)
+    if meta["type"] != KINDS[kind(key)]:
+        raise ValueError(f"Unexpected document type: {key}")
+    return meta, body
+
+
+def write(root, key, meta, body):
+    header = "\n".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in meta.items())
+    atomic(inside(root, filename(key)), f"---\n{header}\n---\n{body}")
+
+
+def subject(root, key):
+    namespace = digest(str(root.resolve()))[:24]
+    return f"author/{namespace}/{key.replace(':', '/')}"
+
+
+def presentation(key, meta, body):
+    # Include the dependency pins in the text the human actually sees.
+    refs = meta.get("inputs", [])
+    parts = [f"# {meta['title']}\n\nDocument: {key} · v{meta['revision']}"]
+    if refs:
+        parts.append("Based on:\n" + "\n".join(
+            f"- [{r['key']}]({filename(r['key'])}) @ {r['sha256']} ({r['event']})" for r in refs))
+    parts.append(body)
+    return "\n\n".join(parts)
+
+
+def approved(root, key, seen=None):
+    seen = set() if seen is None else seen
+    if key in seen:
+        raise ValueError("Circular document link")
+    meta, text = load(root, key)
+    display = presentation(key, meta, text)
+    receipt = lookup(subject(root, key), digest(display))
+    if not receipt:
+        raise ValueError(f"Waiting for trusted user approval of {key} v{meta['revision']}")
+    keys = [r["key"] for r in meta.get("inputs", [])]
+    if reconciliation_refs(root,key,dependencies(key, keys)) != keys:
+        raise ValueError(f"Incomplete dependency pins for {key}")
+    for parent in meta.get("inputs", []):
+        current = approved(root, parent["key"], seen | {key})
+        if (parent["event"], parent["sha256"]) != (current["message_id"], current["sha256"]):
+            raise ValueError(f"Changed basis {parent['key']}: reconcile {key} again")
+    return receipt
+
+
+def dependencies(key, refs):
+    typ = kind(key)
+    required = {
+        "section": [], "ux": ["brief"], "architecture": ["brief"],
+        "story": ["brief", "ux", "architecture"], "map": ["source"], "step": ["map"],
+        "brief": [], "source": [], "proposal": [], "conflict": [], "final": ["map"], "package": ["source", "map", "final"],
+    }[typ]
+    refs = list(dict.fromkeys([*required, *refs]))
+    types = {kind(r) for r in refs}
+    if typ == "brief" and ("section" not in types or types - {"section", "conflict"}):
+        raise ValueError("Assemble a brief from its ordered section identifiers")
+    if typ == "source" and "story" not in types:
+        raise ValueError("Select the approved release stories with --basis story:<id>")
+    if typ == "conflict" and len(refs) != 2:
+        raise ValueError("Conflict requires two version pins")
+    if key in refs:
+        raise ValueError("Self dependency")
+    return refs
+
+
+def reconciliation_refs(root,key,refs):
+    refs = list(refs)
+    if kind(key) not in ("conflict","section","proposal"):
+        for path in sorted(root.glob("conflict-*.md")):
+            conflict = "conflict:" + path.stem[len("conflict-"):]
+            conflict_meta, _ = load(root,conflict)
+            pair = {r["key"] for r in conflict_meta["inputs"]}
+            if pair.issubset(refs) and conflict not in refs:
+                refs.append(conflict)
+    return refs
+
+
+def draft(root, key, title, body, refs):
+    if not title.strip() or not body.strip():
+        raise ValueError("Title and content required")
+    old_meta = None
+    if inside(root, filename(key)).exists():
+        old_meta, old_body = load(root, key)
+        if current(subject(root, key)):
+            raise ValueError("Explicit host unfreeze is required before editing an approved document")
+    refs = dependencies(key,refs)
+    refs = reconciliation_refs(root,key,refs)
+    inputs = []
+    for ref in refs:
+        proof = approved(root, ref)
+        inputs.append({"key": ref, "sha256": proof["sha256"], "event": proof["message_id"]})
+    if old_meta and (title, body, inputs) == (old_meta["title"], old_body, old_meta["inputs"]):
+        return old_meta
+    meta = dict(type=KINDS[kind(key)], title=title, revision=(old_meta or {}).get("revision", 0)+1,
+                status="draft", inputs=inputs)
+    if old_meta:
+        history = inside(root, Path(".history") / key.replace(":", "-") / str(old_meta["revision"]))
+        write(history, key, old_meta, old_body)
+    write(root, key, meta, body)
+    log_event(root, ".changelog", key, meta, {"action":"draft", "sha256":digest(presentation(key,meta,body))})
+    return meta
+
+
+def log_event(root, name, key, meta, fields):
+    from datetime import datetime, timezone
+    path = inside(root, name)
+    previous = path.read_text() if path.exists() else ""
+    payload = dict(key=key, revision=meta["revision"], **fields)
+    if any(all(entry.get(k) == v for k,v in payload.items()) for entry in
+           (json.loads(row) for row in previous.splitlines())):
+        return
+    payload["at"] = datetime.now(timezone.utc).isoformat()
+    atomic(path, previous + json.dumps(payload, ensure_ascii=False) + "\n")
+
+
+def handle(args):
+    op = args.author_action
+    if op == "guide":
+        if not args.key:
+            return {"status": "needs_input", "question": "Какую задачу должен решать скилл? Приведи один реальный пример: с чем человек придёт и что хочет получить в конце.",
+                    "next": "After understanding the outcome, propose a project-prefixed skill name and start section:purpose."}
+        return {"instruction": GUIDE[kind(args.key)], "key": args.key}
+    root = resource(args.project, args.skill)
+    if op == "start":
+        with locked(args.project):
+            if not (root / "brief.md").exists():
+                write(root, "brief", {"type":KINDS["brief"], "title":args.title, "revision":0,
+                      "status":"draft","inputs":[]}, args.example)
+        return {"skill":args.skill,"path":str(root / "brief.md"),"status":"draft",
+                "next":"Write section:purpose and ask for approval of its exact text"}
+    if op == "status":
+        docs = []
+        for path in sorted(root.glob("*.md")):
+            key = path.stem
+            if key == "SKILL":
+                key = "source"
+            for prefix in ("proposal","section","story","step","conflict"):
+                if key.startswith(prefix+"-"):
+                    key = prefix+":"+key[len(prefix)+1:]
+                    break
+            meta, body = load(root, key)
+            try:
+                proof = approved(root,key)
+                state = "approved"
+            except ValueError as exc:
+                proof, state = None, str(exc)
+            docs.append({"key":key, "revision":meta["revision"], "status":state,
+                         "event":proof["message_id"] if proof else None})
+        return {"documents":docs}
+    if op == "handoff":
+        return build_handoff(args.project, inside(args.project, Path("skills") / args.skill))
+    key = args.key
+    if op == "reconcile":
+        key = "conflict:" + slug(key)
+    if op not in ("propose", "apply"):
+        kind(key)
+    with locked(args.project):
+        if op == "reconcile":
+            if args.left == args.right:
+                raise ValueError("Select two distinct versions")
+            excerpts = []
+            for doc, excerpt in ((args.left,args.left_excerpt),(args.right,args.right_excerpt)):
+                meta, body = load(root, doc)
+                if not excerpt.strip() or excerpt not in body:
+                    raise ValueError(f"Excerpt missing from {doc}")
+                excerpts.append(f"{doc} v{meta['revision']}\n{excerpt}")
+            draft(root,key,"Resolve "+args.key,"\n\n".join([*excerpts,args.reason,args.resolution]),[args.left,args.right])
+        elif op in ("propose", "apply"):
+            key = "proposal:" + slug(args.key)
+            source, original = load(root, "source")
+            if op == "propose":
+                if original.count(args.before) != 1 or not args.before.strip():
+                    raise ValueError("Select one unique source passage")
+                if not re.search(r"{{[a-zA-Z_][\w.]*}}", args.after):
+                    raise ValueError("Replacement must contain a named placeholder")
+                proposal = dict(source=digest(original), before=args.before, after=args.after,
+                                value_source=args.value_source, effect=args.effect)
+                draft(root, key, "Personalization · " + args.key,
+                      json.dumps(proposal, ensure_ascii=False, indent=2), [])
+            else:
+                approved(root, key)
+                _, payload = load(root, key)
+                proposal = json.loads(payload)
+                refs = [row["key"] for row in source["inputs"]]
+                if key not in refs:
+                    if digest(original) != proposal["source"] or original.count(proposal["before"]) != 1:
+                        raise ValueError("Source changed; review a new proposal")
+                    draft(root, "source", source["title"], original.replace(proposal["before"], proposal["after"], 1), [*refs, key])
+                key = "source"
+        elif op == "assemble":
+            if key != "brief":
+                raise ValueError("assemble builds a brief from approved sections")
+            refs = dependencies(key, args.basis)
+            blocks = []
+            for ref in refs:
+                approved(root, ref)
+                meta, text = load(root, ref)
+                blocks.append(f"## {meta['title']}\n\n{text}")
+            draft(root, key, args.title, "\n\n".join(blocks), refs)
+        elif op == "draft":
+            if kind(key) == "conflict":
+                raise ValueError("Use reconcile to register the precise versions")
+            if key == "package":
+                raise ValueError("Use handoff to derive the package inventory")
+            if kind(key) == "proposal":
+                raise ValueError("Use propose to prepare a personalization edit")
+            if key == "brief":
+                raise ValueError("Use assemble to include the reviewed sections")
+            text = sys.stdin.read() if args.file == "-" else Path(args.file).read_bytes().decode()
+            draft(root, key, args.title, text, args.basis)
+        meta, text = load(root, key)
+        display = presentation(key, meta, text)
+        keyref = subject(root, key)
+        proof = lookup(keyref, digest(display))
+        if op == "finalize":
+            proof = approved(root, key)
+            meta.update(status="stable", verified={"by": "human:" + proof["client"], "at": proof["at"]},
+                        receipt=proof["message_id"])
+            write(root, key, meta, text)
+            log_event(root, ".decision-log", key, meta, {"action":"approved", "receipt":proof["message_id"]})
+        action = "unfreeze" if op == "unfreeze" else "approve"
+        return {"key": key, "revision": meta["revision"], "status": "frozen" if proof else "pending",
+                "path": str(root / filename(key)), "words": len(text.split()),
+                "sha256": digest(display), "mcp_tool": "skill_review",
+                "arguments": {"action": action, "subject": keyref, "text": display}}
+
+
+def register(commands):
+    author = commands.add_parser("author", help="Author and review versioned workflow documents")
+    sub = author.add_subparsers(dest="author_action", required=True)
+    guide = sub.add_parser("guide")
+    guide.add_argument("key", nargs="?")
+    guide.set_defaults(handler=handle)
+    p = sub.add_parser("reconcile")
+    p.add_argument("skill")
+    p.add_argument("key")
+    for field in ("left","left-excerpt","right","right-excerpt","reason","resolution"):
+        p.add_argument("--"+field,required=True)
+    p.set_defaults(handler=handle)
+    for name in ("start","status","propose", "apply", "handoff"):
+        p = sub.add_parser(name)
+        p.add_argument("skill")
+        if name == "start":
+            p.add_argument("--title",required=True)
+            p.add_argument("--example",required=True)
+        if name in ("propose","apply"):
+            p.add_argument("key", help="Unique proposal slug")
+        if name == "propose":
+            for field in ("before", "after", "value-source", "effect"):
+                p.add_argument("--"+field, required=True)
+        p.set_defaults(handler=handle)
+    for name in ("draft", "assemble", "show", "finalize", "unfreeze"):
+        p = sub.add_parser(name)
+        p.add_argument("skill")
+        p.add_argument("key", help="section:<slug>, brief, ux, architecture, story:<slug>, source, map, step:<slug>")
+        if name in ("draft", "assemble"):
+            p.add_argument("--title", required=True)
+            p.add_argument("--basis", action="append", default=[])
+        if name == "draft":
+            p.add_argument("--file", default="-", help="Markdown body or - for stdin")
+        p.set_defaults(handler=handle)
+
+
+def build_handoff(project, source, required=True):
+    """Match the author-approved package inventory with today's source bytes."""
+    from . import workflow
+    spec = workflow.load(source)
+    if not required and not inside(project, "sdk.kdl").is_file():
+        return None
+    root = resource(project, spec["name"])
+    if not required and not root.exists():
+        return None
+    refs = ["source", "map", *("step:" + name for name in spec["steps"]), "final"]
+    records = {key: approved(root, key)["message_id"] for key in refs}
+    inventory = {}
+    for path in sorted(source.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts and not path.name.endswith(".pyc"):
+            inventory[str(path.relative_to(source))] = sha256(path.read_bytes()).hexdigest()
+    body = json.dumps(inventory, ensure_ascii=False, sort_keys=True, indent=2)
+    key = "package"
+    with locked(project):
+        if not (root / filename(key)).exists() or load(root,key)[1] != body:
+            draft(root,key,"Package file inventory",body,refs)
+        inventory_meta, _ = load(root, key)
+        if not set(refs).issubset({r["key"] for r in inventory_meta["inputs"]}):
+            raise ValueError("Package receipt must pin all current step contracts")
+        try:
+            proof = approved(root,key)
+        except ValueError as exc:
+            if required and str(exc).startswith("Waiting for trusted user approval of package"):
+                return {"status":"pending","mcp_tool":"skill_review","arguments":{
+                    "subject":subject(root,key),"text":presentation(key,inventory_meta,body),"action":"approve"}}
+            raise
+    return {"package": spec["name"], "contracts": records, "files": inventory, "receipt": proof["message_id"]}

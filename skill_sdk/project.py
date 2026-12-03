@@ -1,0 +1,256 @@
+"""Project settings and repeatable skill scaffolding."""
+
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+
+from .kdl import Node, dumps, read
+
+START = "<!-- skill-sdk:start -->"
+END = "<!-- skill-sdk:end -->"
+GUIDE = f"""{START}
+## Skill SDK
+
+Run `.skill-sdk/bin/sdk author guide` when someone wants to create a skill.
+Ask one missing question at a time and use details the author already supplied.
+Confirm the project-prefixed name, then use `author start`. On return, use
+`author status` and `author show` to recover the exact pending version.
+Draft and review each brief section individually, then assemble and review
+the whole brief. Write UX and architecture from that version. Link selected
+stories to both. Write the full author source (about 12,000 words), review
+each proposed placeholder independently, then agree on the map, step contracts,
+final response contract and package inventory. Use `author guide KEY` for the
+current stage. Cite the conflicting excerpts and request reconciliation when
+two requirements disagree. Invoke the MCP tool and exact arguments returned
+by the CLI for human decisions, then finalize the reviewed artifact.
+
+For installed workflows, open the skill's SKILL.md, activate a task and read
+the current step. Show the question followed by `menu_markdown` verbatim, including
+the current page, each `- [A] - description` choice and the available page links.
+Resolve the selected letter against the current page’s structured options. Submit
+the result and resume the pending handoff. Show an outstanding review verbatim.
+Deliver the exact Markdown returned by `final`.
+{END}"""
+DEFAULT_ARTIFACTS = "_outdir_arfiracts"
+
+
+def slug(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[a-z0-9]+(?:-[a-z0-9]+)*", value
+    ):
+        raise ValueError(f"Expected lowercase hyphenated identifier, got {value!r}")
+    return value
+
+
+def inside(root, relative):
+    root = Path(root).resolve()
+    relative = Path(relative)
+    path = (root / relative).resolve()
+    if relative.is_absolute() or path == root or not path.is_relative_to(root):
+        raise ValueError(f"Expected a path within {root}: {relative}")
+    return path
+
+
+def atomic(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        name = tmp.name
+        try:
+            tmp.write(content.encode())
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        except BaseException:
+            os.unlink(name)
+            raise
+    try:
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+@contextmanager
+def locked(project, lock_name="settings"):
+    path = inside(project, f".skill-sdk/{slug(lock_name)}.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def settings(project):
+    out = {}
+    for n in read(inside(project, "sdk.kdl")):
+        if (
+            n.name in out
+            or n.name not in ("name", "artifacts", "models")
+            or n.props
+            or n.children
+            or not n.args
+        ):
+            raise ValueError(f"Unexpected project setting {n.name}")
+        if n.name != "models" and len(n.args) != 1:
+            raise ValueError(f"{n.name} requires one value")
+        out[n.name] = n.args if n.name == "models" else n.args[0]
+    validate(project, out)
+    return out
+
+
+def validate(project, config):
+    for key in ("name", "artifacts", "models"):
+        if not config.get(key):
+            raise ValueError(f"Missing project setting {key}")
+    slug(config["name"])
+    inside(project, config["artifacts"])
+    if any(not isinstance(m, str) or not m.strip() for m in config["models"]):
+        raise ValueError("Models must be nonempty names")
+
+
+def initialize(project, name=None, artifacts=None, models=None, update=False):
+    with locked(project):
+        path = inside(project, "sdk.kdl")
+        draft = inside(project, ".skill-sdk/setup.json")
+        config = (
+            settings(project)
+            if path.exists()
+            else (json.loads(draft.read_bytes()) if draft.is_file() else {})
+        )
+        for k, v in [("name", name), ("artifacts", artifacts), ("models", models)]:
+            if v is not None and (update or not path.exists()):
+                config[k] = v
+        questions = [
+            ("name", "Как называется проект?", project.name),
+            ("artifacts", "Где хранить рабочие документы?", DEFAULT_ARTIFACTS),
+            ("models", "Какие модели разрешены?", None),
+        ]
+        for field, question, default in questions:
+            if not config.get(field):
+                atomic(draft, json.dumps(config, ensure_ascii=False))
+                return dict(
+                    status="needs_input",
+                    field=field,
+                    question=question,
+                    default=default,
+                    provided=config,
+                )
+        validate(project, config)
+        agents = inside(project, "AGENTS.md")
+        previous = agents.read_bytes().decode() if agents.exists() else ""
+        if START in previous or END in previous:
+            if (
+                previous.count(START) != 1
+                or previous.count(END) != 1
+                or previous.index(START) >= previous.index(END)
+            ):
+                raise ValueError("Ambiguous SDK markers in AGENTS.md")
+            left = previous.index(START)
+            right = previous.index(END) + len(END)
+            merged = previous[:left] + GUIDE + previous[right:]
+        else:
+            merged = previous + ("\n\n" if previous else "") + GUIDE + "\n"
+        inside(project, config["artifacts"]).mkdir(parents=True, exist_ok=True)
+        if not path.exists() or update:
+            atomic(
+                path,
+                dumps(
+                    [
+                        Node(k, config[k] if k == "models" else [config[k]])
+                        for k in ("name", "artifacts", "models")
+                    ]
+                ),
+            )
+        if merged != previous:
+            atomic(agents, merged)
+        draft.unlink(missing_ok=True)
+        return dict(status="ready", **settings(project), next="author guide")
+
+
+def scaffold(project, suffix, version, recipient, params=None):
+    params = params or {}
+    fields = re.findall(r"{{([a-z][a-z0-9_]*)}}", suffix)
+    if set(fields) != set(params):
+        raise ValueError(
+            f"Name template requires these parameters: {', '.join(sorted(set(fields)))}"
+        )
+    suffix = re.sub(
+        r"{{([a-z][a-z0-9_]*)}}", lambda match: slug(params[match[1]]), suffix
+    )
+    name = f"{settings(project)['name']}-{slug(suffix)}"
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError("Version must be major.minor.patch")
+    dest = inside(project, f"skills/{name}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with locked(project), TemporaryDirectory(dir=dest.parent) as temp:
+        if dest.exists():
+            raise ValueError(f"Skill already exists: {name}")
+        root = Path(temp) / name
+        config = [
+            Node("name", [name]),
+            Node("version", [version]),
+            Node("limit", [5]),
+            Node(
+                "field",
+                ["audience"],
+                {"question": "Для кого готовим результат?", "change": "confirm"},
+                [
+                    Node("option", ["clients", "Клиенты"], {"alias": "для клиентов"}),
+                    Node(
+                        "option",
+                        ["investors", "Инвесторы"],
+                        {"alias": "для инвесторов"},
+                    ),
+                ],
+            ),
+            Node(
+                "step",
+                ["draft"],
+                {
+                    "recipient": recipient,
+                    "instructions": "steps/draft.md",
+                    "template": "templates/result.md",
+                    "hook": "writer-submit-structure",
+                    "question": "Принять эту версию результата?",
+                },
+                [
+                    Node("require", ["audience"]),
+                    Node("heading", ["Результат"], {"level": 2}),
+                    Node("length", ["words"], {"min": 2}),
+                ],
+            ),
+            Node("final", [], {}, [Node("include", ["draft"])]),
+        ]
+        atomic(root / "config.kdl", dumps(config))
+        atomic(
+            root / "customization.kdl",
+            "// Project defaults may be overridden with the customize command.\n",
+        )
+        atomic(
+            root / "steps/draft.md",
+            "Подготовьте результат задачи для аудитории {{audience}}.\n",
+        )
+        atomic(root / "templates/result.md", "## Результат\n\n{{body}}\n")
+        atomic(
+            root / "SKILL.md",
+            f"""---
+name: {name}
+description: Prepare a reviewed task result for the selected audience.
+---
+
+Use the project runtime to launch this skill. From the project root run
+
+```sh
+.skill-sdk/python/bin/python3 .agents/skills/{name}/scripts/{name}.py activate --task "Task name"
+```
+
+Read the returned step, collect the requested input, submit the result, and resume the exact pending handoff.
+""",
+        )
+        atomic(
+            root / f"scripts/{name}.py",
+            f'from skill_sdk.cli import main\n\nif __name__ == "__main__":\n    raise SystemExit(main(default_skill="{name}"))\n',
+        )
+        root.rename(dest)
+    return dict(name=name, version=version, source=str(dest))
