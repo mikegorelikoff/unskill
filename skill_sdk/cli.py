@@ -54,7 +54,7 @@ def command_parser(default_skill):
         "check", help="validate a skill source and its material paths"
     )
     sub.add_argument("source", type=Path)
-    sub = cmds.add_parser("launcher", help="Print a standalone shell launcher with its workflow implementation")
+    sub = cmds.add_parser("launcher", help="Print a standalone Python 3 script with its workflow implementation")
     sub.add_argument("source", type=Path)
     sub = cmds.add_parser("entry", help="Print the English SKILL.md router for the configured steps")
     sub.add_argument("source", type=Path)

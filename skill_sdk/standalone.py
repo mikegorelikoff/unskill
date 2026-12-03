@@ -1,4 +1,5 @@
-"""Export readable runtime sources inside a single executable shell script."""
+"""Export readable runtime sources inside a single Python 3 script."""
+import ast
 import inspect
 import json
 from pathlib import Path
@@ -6,48 +7,77 @@ from pathlib import Path
 from . import project
 
 
-BOOTSTRAP = '''import argparse
-import importlib.abc
-import importlib.util
-import json
-import os
-from pathlib import Path
-import sqlite3
-import sys
-
-class EmbeddedModules(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "skillrun" or fullname in sources:
-            return importlib.util.spec_from_loader(fullname, self, is_package=fullname == "skillrun")
-    def create_module(self, spec):
-        return None
-    def exec_module(self, module):
-        source = sources.get(module.__name__, "")
-        exec(compile(source, module.__name__, "exec"), module.__dict__)
-
-sys.meta_path.insert(0, EmbeddedModules())
-sys.path.insert(0, str(Path(os.environ["ACTIVE_SKILL_DIRECTORY"]) / ".vendor"))
-from skillrun.run_cli import present, register_runtime, run_command
-parser = argparse.ArgumentParser(prog=skill_name)
-parser.add_argument("--project", type=Path, default=Path(os.environ["ACTIVE_SKILL_PROJECT"]))
-register_runtime(parser.add_subparsers(dest="command", required=True), skill_name)
-args = parser.parse_args()
-try:
-    result = present(run_command(args, args.project.resolve()))
-    if result is not None:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-except (ValueError, KeyError, OSError, sqlite3.Error) as error:
-    print(json.dumps({"status":"error","error":str(error)}, ensure_ascii=False), file=sys.stderr)
-    sys.exit(1)
-'''
+MAIN = """
+def main():
+    entry = Path(__file__).absolute().parent.parent
+    actual = entry.resolve()
+    project = entry.parents[2] if entry.parent.name == "skills" and entry.parent.parent.name == ".agents" else Path.cwd()
+    os.environ["ACTIVE_SKILL_DIRECTORY"] = str(actual)
+    os.environ.setdefault("ACTIVE_SKILL_LIBRARY", str(actual))
+    os.environ.setdefault("ACTIVE_SKILL_PROJECT", str(project))
+    sys.path.insert(0, str(actual / ".vendor"))
+    parser = argparse.ArgumentParser(prog=skill_name)
+    parser.add_argument("--project", type=Path, default=Path(os.environ["ACTIVE_SKILL_PROJECT"]))
+    register_runtime(parser.add_subparsers(dest="command", required=True), skill_name)
+    args = parser.parse_args()
+    try:
+        result = present(run_command(args, args.project.resolve()))
+        if result is not None:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (ValueError, KeyError, OSError, sqlite3.Error) as error:
+        print(json.dumps({"status":"error","error":str(error)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    return 0
 
 
-def literal(source):
-    # Keep module code directly readable, including backslashes and indentation.
-    for delimiter in ("\x27\x27\x27", '"""'):
-        if delimiter not in source:
-            return "r" + delimiter + source + delimiter
-    return repr(source)
+if __name__ == "__main__":
+    raise SystemExit(main())
+"""
+
+
+def link_modules(modules):
+    """Resolve local imports at export time, preserving readable Python source."""
+    bodies = []
+    aliases = {}
+    definitions = set()
+    for module, source in modules.items():
+        tree = ast.parse(source)
+        imports = {}
+        changes = []
+        lines = source.splitlines(keepends=True)
+        for node in tree.body:
+            names = [node.name] if isinstance(node, (ast.ClassDef, ast.FunctionDef)) else []
+            if isinstance(node, ast.Assign):
+                names.extend(t.id for t in node.targets if isinstance(t, ast.Name))
+            for name in names:
+                if name in definitions:
+                    raise ValueError(f"Duplicate standalone runtime definition: {name}")
+                definitions.add(name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.level or node.module == "__future__"):
+                for entry in node.names:
+                    if node.level and not node.module:
+                        imports[entry.asname or entry.name] = entry.name
+                    elif node.level and entry.asname:
+                        aliases[entry.asname] = entry.name
+                changes.append((node, ""))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in imports:
+                name = imports[node.value.id] + "_" + node.attr
+                aliases[name] = node.attr
+                changes.append((node, name))
+        for node, replacement in sorted(changes, key=lambda x: (x[0].lineno, x[0].col_offset), reverse=True):
+            if node.lineno != node.end_lineno:
+                raise ValueError("Unsupported multiline local import or qualified name in standalone runtime")
+            idx = node.lineno - 1
+            raw = lines[idx].encode()
+            lines[idx] = (raw[:node.col_offset] + replacement.encode() + raw[node.end_col_offset:]).decode()
+        bodies.append("".join(lines).strip())
+    for alias, original in sorted(aliases.items()):
+        if original not in definitions or alias in definitions:
+            raise ValueError(f"Unresolved standalone symbol {alias} = {original}")
+        bodies.append(f"{alias} = {original}")
+    return "\n\n".join(bodies)
 
 
 def launcher(name, settings):
@@ -77,20 +107,5 @@ def check_scripts(root, name):
     modules["review_client"] = """def lookup(subject, digest):
     raise ValueError("This reference requires an external approval receipt. Distribute the reviewed current fragment with the skill.")
 """
-    shell = """#!/bin/sh
-set -eu
-entry=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-ACTIVE_SKILL_DIRECTORY=$(CDPATH= cd -P -- "$entry" && pwd -P)
-ACTIVE_SKILL_LIBRARY=${ACTIVE_SKILL_LIBRARY:-$ACTIVE_SKILL_DIRECTORY}
-case "$entry" in
-  */.agents/skills/*) project=$(CDPATH= cd -- "$entry/../../.." && pwd) ;;
-  *) project=$PWD ;;
-esac
-ACTIVE_SKILL_PROJECT=${ACTIVE_SKILL_PROJECT:-$project}
-export ACTIVE_SKILL_DIRECTORY ACTIVE_SKILL_LIBRARY ACTIVE_SKILL_PROJECT
-python="$ACTIVE_SKILL_DIRECTORY/.runtime/bin/python3.13"
-if [ ! -x "$python" ]; then python=python3; fi
-exec "$python" -IB - "$@" <<'SKILL_RUNTIME_END'
-"""
-    sources = "".join(f'sources["skillrun.{key}"] = {literal(source)}\n' for key, source in modules.items())
-    return shell + "sources = {}\nskill_name = " + json.dumps(name) + "\n" + sources + BOOTSTRAP + "SKILL_RUNTIME_END\n"
+    header = "#!/usr/bin/env python3\nfrom __future__ import annotations\nimport argparse\n"
+    return header + "skill_name = " + json.dumps(name) + "\n\n" + link_modules(modules) + "\n" + MAIN

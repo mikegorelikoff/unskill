@@ -16,5 +16,6 @@ def command(root, name, project):
     shell = root / "scripts" / (name + ".sh")
     if shell.is_file():
         return ["/bin/sh", str(shell)]
-    return [str(Path(project) / ".skill-sdk/python/bin/python3"), "-IB",
+    python = root / ".runtime/bin/python3.13"
+    return [str(python) if python.exists() else "python3", "-IB",
             str(root / "scripts" / (name + ".py"))]

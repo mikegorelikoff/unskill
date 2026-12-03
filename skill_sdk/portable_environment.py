@@ -33,7 +33,7 @@ def resolve(project, name, version):
 
 
 def command(root, name, project):
-    return ["/bin/sh", str(root / "scripts" / (slug(name) + ".sh"))]
+    return [sys.executable, str(root / "scripts" / (slug(name) + ".py"))]
 
 
 def python(project):

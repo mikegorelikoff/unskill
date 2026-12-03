@@ -51,10 +51,10 @@ Keep the full author source in the artifact directory. Distill its rules into a 
 English steps/<step-id>.md for each configured step, including inputs, decisions,
 checks and handoff. Keep localized examples and questions in the requested language.
 Generate the packaged SKILL.md with sdk entry SOURCE --description DESCRIPTION.
-Use sdk launcher SOURCE to export a standalone executable under scripts/<name>.sh.
+Use sdk launcher SOURCE to export a standalone executable under scripts/<name>.py.
 Remove any old wrapper that imports the author CLI before packaging.
 Write skill instructions in English and localize user-facing content as requested.
-Use the skill-local shell script for all runtime commands in generated instructions.
+Use the skill-local Python 3 script for all runtime commands in generated instructions.
 For installed workflows, open the skill's SKILL.md, activate a task and read
 the current step. Show the question followed by `menu_markdown` verbatim, including
 the current page, each `- [A] - description` choice and the available page links.
@@ -114,12 +114,14 @@ def private_path(project, relative):
 
 def check_launcher_text(text):
     if ".skill-sdk/bin/sdk" in text or ".skill-sdk/python/bin/python" in text:
-        raise ValueError("SKILL.md must invoke the skill-local scripts/<name>.sh entry point")
+        raise ValueError("SKILL.md must invoke the skill-local scripts/<name>.py entry point")
 
 
 def check_scripts(root, name):
-    if not (root / "scripts" / (name + ".sh")).is_file():
-        raise ValueError(f"Missing standalone shell script scripts/{name}.sh")
+    if (root / "scripts" / (name + ".sh")).exists():
+        raise ValueError(f"Remove the obsolete scripts/{name}.sh wrapper. Launch the skill directly with python3.")
+    if not (root / "scripts" / (name + ".py")).is_file():
+        raise ValueError(f"Missing standalone Python script scripts/{name}.py")
     for path in (root / "scripts").rglob("*"):
         if path.is_file() and path.suffix in (".sh", ".py"):
             text = path.read_text()
@@ -227,7 +229,7 @@ description: {json.dumps(description, ensure_ascii=False)}
 Run the launcher relative to this file with the user's request:
 
 ```sh
-./scripts/{name}.sh activate --task "<user request>"
+python3 scripts/{name}.py activate --task "<user request>"
 ```
 
 Continue the returned run. Read the active step, ask its outstanding question,
@@ -307,7 +309,7 @@ def scaffold(project, suffix, version, recipient, params=None):
                "# {{title}}\n{{#each sections}}\n## {{item.heading}}\n\n"
                "{{#each item.points}}- {{item}}\n{{/each}}{{/each}}")
         atomic(root / "SKILL.md", entry_document(name, "Prepare a reviewed task result for the selected audience.", ["draft"]))
-        entry = root / f"scripts/{name}.sh"
+        entry = root / f"scripts/{name}.py"
         from .standalone import launcher
         atomic(entry, launcher(name, settings(project)))
         entry.chmod(0o755)

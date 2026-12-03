@@ -241,8 +241,8 @@ def _build(source, output, python, expected_inventories=None, expected_root=None
                     raise ValueError(f"Packaged files differ from approved inventory for {name} {version}")
                 checked_hashes.update({f"packs/{name}/{version}/{k}": value for k, value in approved.items()})
             load_workflow(folder, authoring=True)
-            if not any(f"scripts/{name}.{ext}" in source_files for ext in ("sh","py")):
-                raise ValueError(f"Missing skill entry scripts/{name}.sh")
+            if f"scripts/{name}.py" not in source_files:
+                raise ValueError(f"Missing skill entry scripts/{name}.py")
             _install_wheels(runtime / "bin/python3.13", folder, stage / "vendor" / name / version)
             files.update({f"packs/{name}/{version}/{k}": v for k, v in source_files.items()})
         manifest = {"standalone": bool(root), "schema": 1, "platform": "macos-arm64", "python": PYTHON_VERSION, "root": root,
@@ -279,7 +279,7 @@ def handoff(root):
         name, version = root
         return (f"Installed skill: {name}, version {version}. Open `.agents/skills/{name}/SKILL.md`. "
                 "From the receiving project's root run the following command using the user's task title.\n\n"
-                f'```sh\n./.agents/skills/{name}/scripts/{name}.sh activate --task "Task title"\n```\n'
+                f'```sh\npython3 .agents/skills/{name}/scripts/{name}.py activate --task "Task title"\n```\n'
                 "Show each returned question and resume the indicated run.\n")
     return ("From the project root run `.skill-sdk/bin/sdk init`, passing any project values already supplied. "
             "For a needs_input result, show only the returned field's question. Use the project name with "
@@ -402,7 +402,7 @@ def _install_locked(archive, project, base, stage):
                              f"sys.path[:0] = [str(skill.parents[2] / 'sdk' / '{sdk_id}'), str(skill / '.vendor')]\n"
                              "runpy.run_path(str(skill / 'scripts/.source.py'), run_name='__main__')\n")
         shell_entry = folder / "scripts" / (name + ".sh")
-        if not shell_entry.exists():
+        if not portable and not shell_entry.exists():
             shell_entry.write_text(LEGACY_SHELL_ENTRY)
         if not portable:
             (folder / ".sdk-revision").write_text(sdk_id)
