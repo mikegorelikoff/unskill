@@ -1,0 +1,39 @@
+install.sh
+  s_770c18a2cab7ef::t_b5c9b9864899f4 6
+skill_sdk/__init__.py
+  s_770c18a2cab7ef::t_f8b84b89c53aa2 1
+skill_sdk/cli.py
+  s_770c18a2cab7ef::t_438c466d86458a 13,23
+skill_sdk/entrypoint.py
+  s_770c18a2cab7ef::t_11435412c46a51 1-32
+skill_sdk/pack.py
+  s_770c18a2cab7ef::t_52b6673307dcbd 18,241-242,279,381-382,384-386,391-402
+skill_sdk/project.py
+  s_770c18a2cab7ef::t_55adb7845fc624 11,49-50,265,268,277-279
+skill_sdk/runtime.py
+  s_770c18a2cab7ef::t_46f0dcd3026669 8,188,380-381,383
+skill_sdk/skill_main.py
+  s_770c18a2cab7ef::t_37b35e17c14f97 1-14
+skill_sdk/verification.py
+  s_770c18a2cab7ef::t_ec6faf608bb18e 132-135
+skill_sdk/workflow.py
+  s_770c18a2cab7ef::t_e5a5687f6fc9da 74-77,98-99
+tests/test_shell_entry.py
+  s_770c18a2cab7ef::t_c57cdcf1e635c2 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "325245ebb2cbef81aaed84e006c71775b1abee3c",
+  "prompts": {},
+  "sessions": {
+    "s_770c18a2cab7ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c8a-2142-7670-827b-dc9efdbd473f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Mihail Gorelikov <215685653+mikegorelikoff@users.noreply.github.com>"
+    }
+  }
+}
