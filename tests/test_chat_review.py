@@ -32,7 +32,11 @@ class ChatReviewTest(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 reply(first)
-            self.assertEqual(reply(second)["status"], "frozen")
+            self.assertIn("?", second["question"])
+            accepted = reply(second)
+            self.assertEqual(accepted["status"], "frozen")
+            self.assertIn("next", accepted)
+            self.assertNotIn("after_explicit_reply", accepted)
             self.assertEqual(reply(second)["status"], "frozen")
             with self.assertRaises(ValueError):
                 sdk(*draft)

@@ -71,11 +71,15 @@ class Runtime:
             for k in ("run_id", "task", "skill", "version", "step_id", "status")
         }
         if snap["status"] == "complete":
-            return base
+            return dict(base, next="Retrieve the final Markdown and deliver it now.")
         step = next(s for s in snap["steps"] if s["id"] == step_id)
         if snap["status"] == "pending":
             c = snap["candidate"]
             base.update(candidate=c, recipient=step["recipient"], logs=f"journal {run}")
+            if step["recipient"] == "human":
+                base["question"] = c["question"]
+            else:
+                base["next"] = "Review this candidate against its contract now and record the decision."
             if step["recipient"] == "human" and not os.environ.get("SKILL_SDK_RUN_SOCKET"):
                 base["review_in"] = "chat"
                 base["after_explicit_reply"] = ["chat-review",run,step_id,str(c["revision"]),
@@ -218,6 +222,7 @@ class Runtime:
                 return dict(
                     base,
                     status="awaiting_dependency",
+                    next="Resume the child now, ask its pending question or do its ready work, then resume the parent.",
                     child_run=child,
                     child_skill=dep,
                     child_version=snap["pins"][dep],

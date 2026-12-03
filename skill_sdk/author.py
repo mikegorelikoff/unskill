@@ -115,8 +115,26 @@ def review_prompt(skill, key, subject_id, display, action):
         return {"mcp_tool":"skill_review", "arguments":{"action":action,
                 "subject":subject_id, "text":display}}
     return {"text":display, "review_in":"chat",
+            "question": (f"Approve this version of {key}, or what should change?" if action == "approve"
+                         else f"Reopen this version of {key}? What needs to change?"),
             "after_explicit_reply":["author","chat-review",skill,key,action,
                                     "--sha256",digest(display),"--reply","<user reply>"]}
+
+
+AFTER_APPROVAL = {
+    "section": "Draft the next brief section from the conversation. Ask for the first missing detail if needed. If all sections are ready, assemble and present the complete brief.",
+    "brief": "Use the approved brief to draft or resume the UX scenario and architecture. Present the first outstanding design for review.",
+    "ux": "Check the architecture. Draft and present it if outstanding; when both designs are approved, start the first selected story.",
+    "architecture": "Check the UX scenario. Draft and present it if outstanding; when both designs are approved, start the first selected story.",
+    "story": "Draft the next selected story. When the selected stories are approved, start the full author source.",
+    "proposal": "Apply the approved replacement and present the updated source for review.",
+    "source": "Draft and present the workflow map from the approved source.",
+    "map": "Draft the first outstanding step contract from the map and present it.",
+    "step": "Draft the next outstanding step contract or, after the last step, present the final response contract.",
+    "final": "Prepare the package files and run author handoff to present the inventory.",
+    "package": "Build the approved package and deliver the installer and installation prompt.",
+    "conflict": "Resume the blocked document using the approved resolution.",
+}
 
 
 def approved(root, key, seen=None):
@@ -344,9 +362,13 @@ def handle(args):
                         receipt=proof["message_id"])
             write(root, key, meta, text)
             log_event(root, ".decision-log", key, meta, {"action":"approved", "receipt":proof["message_id"]})
-        return {"key": key, "revision": meta["revision"], "status": "frozen" if proof else "pending",
-                "path": str(root / filename(key)), "words": len(text.split()),
-                "sha256": digest(display), **review_prompt(args.skill,key,keyref,display,"approve" if op=="chat-review" else action)}
+        result = {"key":key, "revision":meta["revision"], "status":"frozen" if proof else "pending",
+                  "path":str(root / filename(key)), "words":len(text.split()), "sha256":digest(display)}
+        if op == "chat-review" and action == "unfreeze":
+            return dict(result, next="Apply the requested change now and present the revised text.")
+        if proof and op != "unfreeze":
+            return dict(result, text=display, next=AFTER_APPROVAL[kind(key)])
+        return dict(result, **review_prompt(args.skill,key,keyref,display,action))
 
 
 def register(commands):

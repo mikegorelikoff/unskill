@@ -16,7 +16,11 @@ GUIDE = f"""{START}
 ## Skill SDK
 
 Run `.skill-sdk/bin/sdk author guide` when someone wants to create a skill.
-Ask one missing question at a time and use details the author already supplied.
+Drive the conversation in the user's language. After each answer or approval,
+perform the available work immediately, in the same turn. Keep going until
+you reach an unanswered question, a required human review, a blocker, or the
+final result. Ask the actual question in chat. Never wait for an "OK" to
+start the next step. Use details already supplied and ask one question at a time.
 Confirm the project-prefixed name, then use `author start`. On return, use
 `author status` and `author show` to recover the exact pending version.
 Draft and review each brief section individually, then assemble and review
@@ -248,7 +252,10 @@ Use the project runtime to launch this skill. From the project root run
 .skill-sdk/python/bin/python3 .agents/skills/{name}/scripts/{name}.py activate --task "Task name"
 ```
 
-Read the returned step, collect the requested input, submit the result, and resume the exact pending handoff.
+Follow each returned step in the same turn. When input is missing, ask the
+returned question directly. Apply the answer and immediately ask the next
+missing question or perform the ready work. Ask for approval when presenting
+a human-reviewed result. Once complete, deliver the final text.
 """,
         )
         atomic(
