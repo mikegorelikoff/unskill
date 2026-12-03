@@ -286,7 +286,7 @@ class Runtime:
                     self._save(snap, field, view["new_id"])
                     view.update(
                         status="choose_default",
-                        question="Сделать новый вариант значением по умолчанию?",
+                        question="Make the new option the default?",
                     )
                     self._save(snap, "@view", view)
                     return self.context(run)
@@ -302,10 +302,10 @@ class Runtime:
                     status="choose_new",
                     label=answer,
                     new_id="option-" + uuid.uuid4().hex[:12],
-                    question=f"Добавить «{answer}» в список?",
+                    question=f"Add “{answer}” to the list?",
                     options=[
-                        dict(letter="A", description="Да"),
-                        dict(letter="B", description="Нет"),
+                        dict(letter="A", description="Yes"),
+                        dict(letter="B", description="No"),
                     ],
                 )
                 self._save(snap, "@view", view)
@@ -314,7 +314,7 @@ class Runtime:
                 filtered = {k: choices[k] for k in matches}
                 view.update(
                     status="clarify",
-                    question="Какой из этих вариантов вы имеете в виду?",
+                    question="Which of these options did you mean?",
                     choices=filtered,
                     **wf.page_options(filtered, 1, view["limit"]),
                 )

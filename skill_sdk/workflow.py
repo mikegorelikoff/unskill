@@ -308,7 +308,7 @@ def match_option(options, answer, menu):
         return [letter]
 
     def normalize(s):
-        return s.casefold().strip().removeprefix("для ")
+        return s.casefold().strip().removeprefix("for ").removeprefix("для ")
 
     needle = normalize(answer)
     exact = [

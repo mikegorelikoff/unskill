@@ -1,0 +1,24 @@
+name: Sync issue labels
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/labels.yml]
+permissions:
+  issues: write
+jobs:
+  labels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Apply project labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          label() { gh label create "$1" --repo "$REPO" --color "$2" --description "$3" --force; }
+          label 'area: installer' '1D76DB' 'Bootstrap, archive verification and project setup'
+          label 'area: authoring' '7057FF' 'Briefs, skill sources and step contracts'
+          label 'area: runtime' '007F73' 'Activation, validation, handoffs and resume'
+          label 'area: distribution' 'B06000' 'Portable packs, dependencies and installation prompts'
+          label 'area: approvals' 'A12F60' 'Human review, frozen sections and the trusted host'

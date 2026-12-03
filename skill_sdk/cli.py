@@ -155,20 +155,20 @@ def dispatch(a):
             pages=1,
             limit=2,
             options=[
-                dict(letter="A", description="Да"),
-                dict(letter="B", description="Нет"),
+                dict(letter="A", description="Yes"),
+                dict(letter="B", description="No"),
             ],
         )
     if result.get("options"):
         page, pages = result.get("page", 1), result.get("pages", 1)
-        lines = [f"Страница {page} из {pages}"] if pages > 1 else []
+        lines = [f"Page {page} of {pages}"] if pages > 1 else []
         lines.extend(
             f"- [{row['letter']}] - {row['description']}" for row in result["options"]
         )
         if page > 1:
-            lines.append(f"Предыдущая страница — {page - 1}")
+            lines.append(f"Previous page — {page - 1}")
         if page < pages:
-            lines.append(f"Следующая страница — {page + 1}")
+            lines.append(f"Next page — {page + 1}")
         result["menu_markdown"] = "\n".join(lines)
     return result
 

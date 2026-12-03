@@ -3,7 +3,7 @@ set -eu
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo 'macOS arm64 required' >&2; exit 1; }
 release=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 archive="$release/skill-sdk-macos-arm64.zip"
-[ "$(shasum -a 256 "$archive" | cut -d' ' -f1)" = 'ced2aaaf9f8d7fd3deebaca7db63e1ebf6c99d7ce4f8c9acbaada618d2061823' ] || { echo 'Archive checksum mismatch' >&2; exit 1; }
+[ "$(shasum -a 256 "$archive" | cut -d' ' -f1)" = '81fd3a83ebbc1ce12581e7f912735506dcda97464070f396ab62b957457d5cb4' ] || { echo 'Archive checksum mismatch' >&2; exit 1; }
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 unzip -qq "$archive" 'python/*' 'sdk/*' -d "$stage"

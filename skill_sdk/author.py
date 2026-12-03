@@ -17,18 +17,18 @@ KINDS = {
 }
 SINGLES = {"brief", "ux", "architecture", "source", "map", "final", "package"}
 GUIDE = {
-    "section": "Уточни один недостающий факт. Покажи одну секцию целиком. После правки покажи новую версию.",
-    "brief": "Собери принятые секции в порядке документа. Сопоставь их и покажи расхождения до утверждения.",
-    "ux": "Опиши конкретный запрос, действие пользователя, наблюдаемый результат и путь возврата.",
-    "architecture": "Свяжи каждое решение с брифом и проверь, что оно обеспечивает UX.",
-    "story": "Назови участника, ожидаемый результат и проверяемые критерии со ссылками на основания.",
-    "source": "Оформи полное решение в авторском SKILL.md, ориентир 12 000 слов. Предлагай по одной подстановке с исходной строкой, вопросом или базовым значением и эффектом.",
-    "map": "Покажи карту целиком с ветками, зависимыми скиллами, возвратами и handoff.",
-    "conflict": "Проверь обе цитаты и решение для этой пары версий.",
-    "package": "Сверь состав пакета с утверждёнными контрактами.",
-    "proposal": "Покажи одну замену с источником значения и эффектом.",
-    "final": "Зафиксируй порядок, структуру и правила выдачи результата.",
-    "step": "Согласуй один шаг: вход, ожидаемая версия результата, получатель, хук и критерии приёмки.",
+    "section": "Ask for one missing detail. Show the complete section again after each edit.",
+    "brief": "Assemble the accepted sections in order. Resolve discrepancies before requesting approval.",
+    "ux": "Describe a concrete request, user action, observable outcome and return path.",
+    "architecture": "Link each decision to the brief and explain how it supports the user experience.",
+    "story": "Specify the actor, outcome, acceptance criteria and supporting evidence.",
+    "source": "Write the full author SKILL.md, aiming for 12,000 words. Present one replacement at a time with the original passage, value source and effect.",
+    "map": "Show the complete route including branches, dependencies, revisions and handoffs.",
+    "conflict": "Check both excerpts and the decision for these exact versions.",
+    "package": "Compare the package inventory with the approved contracts.",
+    "proposal": "Show one replacement with its value source and expected effect.",
+    "final": "Specify the order, structure and delivery rules for the final document.",
+    "step": "Agree on the input, expected output version, recipient, hook and acceptance criteria for one step.",
 }
 
 
@@ -184,7 +184,7 @@ def handle(args):
     op = args.author_action
     if op == "guide":
         if not args.key:
-            return {"status": "needs_input", "question": "Какую задачу должен решать скилл? Приведи один реальный пример: с чем человек придёт и что хочет получить в конце.",
+            return {"status": "needs_input", "question": "What should this skill help someone do? Give one example of what they start with and what they should get back.",
                     "next": "After understanding the outcome, propose a project-prefixed skill name and start section:purpose."}
         return {"instruction": GUIDE[kind(args.key)], "key": args.key}
     root = resource(args.project, args.skill)

@@ -122,9 +122,9 @@ def initialize(project, name=None, artifacts=None, models=None, update=False):
             if v is not None and (update or not path.exists()):
                 config[k] = v
         questions = [
-            ("name", "Как называется проект?", project.name),
-            ("artifacts", "Где хранить рабочие документы?", DEFAULT_ARTIFACTS),
-            ("models", "Какие модели разрешены?", None),
+            ("name", "What is your project called?", project.name),
+            ("artifacts", "Where should working documents be stored?", DEFAULT_ARTIFACTS),
+            ("models", "Which models may this project use?", None),
         ]
         for field, question, default in questions:
             if not config.get(field):
@@ -194,13 +194,13 @@ def scaffold(project, suffix, version, recipient, params=None):
             Node(
                 "field",
                 ["audience"],
-                {"question": "Для кого готовим результат?", "change": "confirm"},
+                {"question": "Who is the audience?", "change": "confirm"},
                 [
-                    Node("option", ["clients", "Клиенты"], {"alias": "для клиентов"}),
+                    Node("option", ["clients", "Clients"], {"alias": "for clients"}),
                     Node(
                         "option",
-                        ["investors", "Инвесторы"],
-                        {"alias": "для инвесторов"},
+                        ["investors", "Investors"],
+                        {"alias": "for investors"},
                     ),
                 ],
             ),
@@ -212,11 +212,11 @@ def scaffold(project, suffix, version, recipient, params=None):
                     "instructions": "steps/draft.md",
                     "template": "templates/result.md",
                     "hook": "writer-submit-structure",
-                    "question": "Принять эту версию результата?",
+                    "question": "Accept this version of the result?",
                 },
                 [
                     Node("require", ["audience"]),
-                    Node("heading", ["Результат"], {"level": 2}),
+                    Node("heading", ["Result"], {"level": 2}),
                     Node("length", ["words"], {"min": 2}),
                 ],
             ),
@@ -229,9 +229,9 @@ def scaffold(project, suffix, version, recipient, params=None):
         )
         atomic(
             root / "steps/draft.md",
-            "Подготовьте результат задачи для аудитории {{audience}}.\n",
+            "Prepare the result for this audience: {{audience}}.\n",
         )
-        atomic(root / "templates/result.md", "## Результат\n\n{{body}}\n")
+        atomic(root / "templates/result.md", "## Result\n\n{{body}}\n")
         atomic(
             root / "SKILL.md",
             f"""---

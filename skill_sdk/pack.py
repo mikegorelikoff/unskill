@@ -205,6 +205,7 @@ def _ships(relative):
 def _build(source, output, python, expected_inventories=None, expected_root=None):
     runtime, runtime_files = _runtime(python)
     files = {"python/" + k: v for k, v in runtime_files.items()}
+    files["sdk/LICENSE"] = Path(__file__).resolve().parents[1] / "LICENSE"
     for path in Path(__file__).parent.glob("*.py"):
         files["sdk/skill_sdk/" + path.name] = path
     output.mkdir(parents=True, exist_ok=True)
