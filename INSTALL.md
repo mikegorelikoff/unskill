@@ -12,10 +12,10 @@ project_dir="$PWD"
 stage=$(mktemp -d)
 (
   cd "$stage"
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/095f9146937de854101576eeeab61ccf1f3cbda0/install.sh" -o install.sh
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/095f9146937de854101576eeeab61ccf1f3cbda0/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
-  echo "3195c6d38f39c9bd5f3934711925af33cbc0394626d48f8acf5928ac912bba2e  install.sh" | shasum -a 256 -c -
-  echo "167247b50c0491b67dff99f184cb17af9565a0ee25028b015b5be2e316516254  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/67d1badda5bdcb99e4ae5e3291ea47cc3e2ae300/install.sh" -o install.sh
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/67d1badda5bdcb99e4ae5e3291ea47cc3e2ae300/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
+  echo "e0533655a07eed7d2963fd69d2b4b4a6f07df390c67d4b34066162378a9db09a  install.sh" | shasum -a 256 -c -
+  echo "02a3ddddc8e559d71d86ded6bbc0f6ba976e485ab70d77490c7b4512d2eaf4da  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
   /bin/sh install.sh "$project_dir"
 )
 ```
@@ -41,8 +41,6 @@ If the user asked to create a skill, immediately run `.skill-sdk/bin/sdk author 
 
 Run the download and install block in the same project, then run `.skill-sdk/bin/sdk init` to refresh its managed instructions. Keep existing project settings and documents. Use `author status` and `author show` to resume a pending document at its current revision.
 
-In version 0.2.0 new skills ship an executable POSIX Shell entry under `scripts/<skill-name>.sh`. When upgrading an existing authored skill, update its SKILL.md to call that local entry for activation and subsequent operations, increment its package version, and rebuild and reinstall it. For older packages with a custom Python entry, the new installer supplies a local shell wrapper. Published versions keep their original instructions.
-
 Version 0.2.1 requires a reviewed author handoff before packaging. In an existing
 project, run `author status <skill>` and continue at `next_stage`. Bring existing
 drafts and chat decisions into the matching documents. Reuse an approval only
@@ -52,7 +50,7 @@ stories to ordered steps and template values. The build compares those decisions
 with the actual configuration and files. Earlier published skill packages keep
 their version until you rebuild and reinstall a new package.
 
-### Export an existing workflow with 0.2.2
+### Export an existing workflow with 0.2.3
 
 Keep the approved long-form source in the artifact directory. Put the executable
 instructions for each step in English in its own `steps/<step-id>.md`. Preserve
@@ -65,11 +63,13 @@ For example, with `source_dir=skills/studio-post`:
 ```sh
 staging=$(mktemp -d)
 .skill-sdk/bin/sdk entry "$source_dir" --description "Prepare a post for the selected audience." > "$staging/SKILL.md"
-.skill-sdk/bin/sdk launcher "$source_dir" > "$staging/studio-post.sh"
+.skill-sdk/bin/sdk launcher "$source_dir" > "$staging/studio-post.py"
 ```
 
-Keep the executable bit on the shell script. Remove the obsolete Python CLI
-wrapper, update the skill version and run `check`, `author handoff`, and `build`.
-The exported shell script contains its workflow implementation. The macOS
-installer supplies a private Python interpreter in the skill directory.
-A copied installed skill includes that interpreter and its pinned dependencies.
+Put the exported Python file in `scripts/studio-post.py`. Remove the obsolete
+`scripts/studio-post.sh` wrapper, update the skill version and run `check`,
+`author handoff`, and `build`. From the skill directory, start it directly:
+
+```sh
+python3 scripts/studio-post.py activate --task "Prepare a post"
+```
