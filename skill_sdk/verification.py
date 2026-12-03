@@ -109,7 +109,8 @@ def verify(archive: Path, expected: str) -> dict:
         if pack.file_digest(local) != expected:
             raise ValueError("Release SHA-256 does not match the supplied digest")
         with zipfile.ZipFile(local) as zipped:
-            root = json.loads(zipped.read("manifest.json"))["root"]
+            manifest = json.loads(zipped.read("manifest.json"))
+            root = manifest["root"]
         if not isinstance(root, list) or len(root) != 2:
             raise ValueError("verify-pack requires a skill release")
         name, version = map(pack._component, root)
@@ -123,12 +124,17 @@ def verify(archive: Path, expected: str) -> dict:
         installer.write_bytes(content)
         installer.chmod(0o755)
         _run([installer, project], release)
-        host_help = _run([project / ".skill-sdk/bin/review-host", "--help"], project)
-        if "--store" not in host_help or "--socket" not in host_help:
-            raise ValueError("Installed review host does not expose host store and socket options")
         installed = pack.resolve(project, name)
         if installed != pack.resolve(project, name, version):
             raise ValueError("Installed active version differs from release manifest")
+        checks = ["independent_digest", "pinned_installer", "native_clean_install", "active_version", "skill_cli_help"]
+        if manifest.get("standalone"):
+            detached = Path(temp) / "detached" / name
+            shutil.copytree(installed, detached, symlinks=True)
+            installed = detached
+            shutil.rmtree(project)
+            project.mkdir()
+            checks.append("standalone_cli_after_removing_installation")
         from .entrypoint import command
         argv = command(installed,name,project)
         script = Path(argv[-1])
@@ -136,8 +142,7 @@ def verify(archive: Path, expected: str) -> dict:
         if not all(word in output for word in ("activate", "resume", "submit")):
             raise ValueError(f"Installed skill entry did not expose the workflow commands: {script.name}")
         return {"status": "verified_local_install", "name": name, "version": version,
-                "archive_sha256": expected, "checks": ["independent_digest", "pinned_installer",
-                "native_clean_install", "active_version", "skill_cli_help", "review_host_help"],
+                "archive_sha256": expected, "checks": checks,
                 "outstanding": ["published_repository_and_gist_revisions", "real_chat_workflow",
                                 "human_approval_and_final_document_comparison"]}
 

@@ -1,30 +1,22 @@
 """Client-side workflow orchestration. Privileged decisions belong to the host."""
 
 import json
-import os
 import subprocess
 import uuid
 
-from . import entrypoint, workflow as wf
+from . import environment, workflow as wf
 from .kdl import dumps
-from .project import inside, settings
-from .state import State, FINAL_STEP
+from .project import inside
+from .state import FINAL_STEP
 
 
 class Runtime:
     def __init__(self, project):
         self.project = project
-        if socket_path := os.environ.get("SKILL_SDK_RUN_SOCKET"):
-            from .review_client import HostStateClient
-
-            self.state = HostStateClient(socket_path)
-        else:
-            self.state = State(inside(project, ".skill-sdk/runs.sqlite3"), chat_owned=True)
+        self.state = environment.open_state(project)
 
     def pack(self, name, version=None):
-        from .pack import resolve
-
-        root = resolve(self.project, name, version)
+        root = environment.resolve(self.project, name, version)
         return root, wf.load(root)
 
     def start(self, name, task, version=None, initial=None, activation_key=None):
@@ -80,7 +72,7 @@ class Runtime:
                 base["question"] = c["question"]
             else:
                 base["next"] = "Review this candidate against its contract now and record the decision."
-            if step["recipient"] == "human" and not os.environ.get("SKILL_SDK_RUN_SOCKET"):
+            if step["recipient"] == "human" and getattr(self.state, "chat_owned", False):
                 base["review_in"] = "chat"
                 base["after_explicit_reply"] = ["chat-review",run,step_id,str(c["revision"]),
                     "accept","--sha256",c["sha256"],"--reply","<user reply>"]
@@ -94,7 +86,7 @@ class Runtime:
                         sha256=c["sha256"],
                         action="accept",
                     ),
-                    connected=bool(os.environ.get("SKILL_SDK_RUN_SOCKET")),
+                    connected=True,
                 )
             return base
         if step_id == FINAL_STEP:
@@ -170,8 +162,8 @@ class Runtime:
                     **{key: v for key, v in view.items() if key != "choices"},
                 }
         self._save(snap, "@settings", dict(step_id=step_id, values=current))
-        if (self.project / "sdk.kdl").exists():
-            config = settings(self.project)
+        config = environment.project_settings(self.project)
+        if config:
             values.setdefault("project", config["name"])
             values["allowed_models"] = config["models"]
         values.setdefault("task", snap["task"])
@@ -185,7 +177,7 @@ class Runtime:
                 }
                 dep_root, _ = self.pack(dep, snap["pins"][dep])
                 argv = [
-                    *entrypoint.command(dep_root,dep,self.project),
+                    *environment.command(dep_root,dep,self.project),
                     "--project",
                     str(self.project),
                     "activate",
@@ -199,7 +191,7 @@ class Runtime:
                 for field, value in mapped.items():
                     argv.extend(["--set", field, str(value)])
                 execution = subprocess.run(
-                    argv, cwd=self.project, capture_output=True, text=True, timeout=60
+                    argv, cwd=self.project, env=environment.child_env(), capture_output=True, text=True, timeout=60
                 )
                 if execution.returncode:
                     raise ValueError(
@@ -364,7 +356,7 @@ class Runtime:
                 issues.append(f"Unavailable mandatory hook: {hook_name}")
             else:
                 script = inside(root, hook.props["script"])
-                python = self.project / ".skill-sdk/python/bin/python3"
+                python = environment.python(self.project)
                 runner = (
                     "import runpy,sys; sys.path[:0]=[sys.argv[1]]; "
                     'runpy.run_path(sys.argv[2],run_name="__main__")'

@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from . import kdl
 from .constraints import check_contract, headings, verify
-from .project import atomic, inside, locked, slug
+from .project import atomic, entry_document, inside, locked, slug, private_path, check_launcher_text, check_scripts
 
 
 def of(nodes, name):
@@ -73,10 +73,11 @@ def template_variants(pattern, step, fields):
 def load(root, *, authoring=False):
     if authoring and (root / "SKILL.md").is_file():
         instructions = material(root,"SKILL.md")
-        if ".skill-sdk/bin/sdk" in instructions or ".skill-sdk/python/bin/python" in instructions:
-            raise ValueError("SKILL.md must invoke the skill-local scripts/<name>.sh entry point")
+        check_launcher_text(instructions)
     nodes = kdl.read(root / "config.kdl")
     name = slug(arg(unique(nodes, "name")))
+    if authoring:
+        check_scripts(root, name)
     version = arg(unique(nodes, "version"))
     steps, fields = index(nodes, "step"), index(nodes, "field")
     allowed_nodes = {
@@ -147,7 +148,15 @@ def load(root, *, authoring=False):
         if not p.get("instructions"):
             raise ValueError(f"{s}: instructions required")
         try:
-            material(root,p["instructions"])
+            instructions = material(root,p["instructions"])
+            if authoring:
+                if p["instructions"] != f"steps/{s}.md":
+                    raise ValueError(f"Put this step's English instructions in steps/{s}.md")
+                prose = re.sub(r'`[^`\n]*`|«[^»]*»|“[^”]*”|"[^"\n]*"', "", instructions)
+                if not prose.strip() or not re.search(r"[A-Za-z]{2,}", prose):
+                    raise ValueError(f"Write the step instructions in English: {p['instructions']}")
+                if len(re.findall(r"[А-Яа-яЁё]", prose)) > len(re.findall("[A-Za-z]", prose)):
+                    raise ValueError(f"Write the step instructions in English: {p['instructions']}")
             if "template" in p:
                 for path in template_variants(p["template"],step,fields):
                     content = material(root,path)
@@ -171,6 +180,11 @@ def load(root, *, authoring=False):
                 raise ValueError(f"{s}: undefined required field {arg(req)}")
         check_contract(step)
     if authoring:
+        router = material(root, "SKILL.md")
+        _, sep, body = router.partition("\n---\n")
+        expected = entry_document(name, "Description", steps).partition("\n---\n")[2]
+        if not router.startswith("---\n") or not sep or body != expected:
+            raise ValueError("Generate the compact SKILL.md with sdk entry SOURCE --description DESCRIPTION. Keep the full author source in artifacts and put executable instructions in steps/<step-id>.md")
         for path in sorted((root / "templates").rglob("*.md")):
             if path.resolve() not in used_templates:
                 raise ValueError(f"Unconnected output template {path.relative_to(root)}. Bind it to a step with template=, or move instructions to steps/ and source material to references/.")
@@ -273,7 +287,7 @@ def customization(project, root, spec):
         add_options(k, n.children)
     limit = unique(spec["nodes"], "limit", True)
     limit = arg(limit) if limit else 5
-    path = inside(project, f".skill-sdk/customization/{spec['name']}.kdl")
+    path = private_path(project, f"customization/{spec['name']}.kdl")
     for f in (root / "customization.kdl", path):
         if not f.exists():
             continue
@@ -301,7 +315,7 @@ def customize(project, name, field, value=None, option=None, description=None):
 
 
 def _save_customization(project, name, field, value, option, description):
-    path = inside(project, f".skill-sdk/customization/{slug(name)}.kdl")
+    path = private_path(project, f"customization/{slug(name)}.kdl")
     nodes = kdl.read(path) if path.exists() else []
     if field == "limit":
         if not str(value).isdigit() or int(value) < 1:

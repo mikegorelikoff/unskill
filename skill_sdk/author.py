@@ -35,7 +35,7 @@ GUIDE = {
     "package": "Compare the package inventory with the approved contracts.",
     "proposal": "Show one replacement with its value source and expected effect.",
     "final": "Specify the order, structure and delivery rules for the final document.",
-    "step": "Agree on the input, expected output version, recipient, hook and acceptance criteria for one step.",
+    "step": "Write the executable instructions in English in steps/<step-id>.md. Agree on the input, expected output version, recipient, hook and acceptance criteria for one step.",
 }
 
 
@@ -137,7 +137,7 @@ AFTER_APPROVAL = {
     "decomposition": "Present the first outstanding step contract from the approved decomposition.",
     "map": "Use author guide decomposition. Break down the selected stories and review the step order, returns and template bindings.",
     "step": "Draft the next outstanding step contract or, after the last step, present the final response contract.",
-    "final": "Prepare the package files and run author handoff to present the inventory.",
+    "final": "Generate the short package router with sdk entry, verify every English step file, and run author handoff to present the inventory.",
     "package": "Build the approved package and deliver the installer and installation prompt.",
     "conflict": "Resume the blocked document using the approved resolution.",
 }

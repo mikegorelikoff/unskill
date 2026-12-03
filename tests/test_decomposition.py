@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from skill_sdk import cli
+from skill_sdk.project import entry_document
 
 
 class DecompositionTest(unittest.TestCase):
@@ -61,7 +62,9 @@ binding "templates/result.md" "sections[].points[]" source="Section facts"
             with self.assertRaisesRegex(ValueError, "step:choose"):
                 draft("final", "Return the document.")
             config = skill / "config.kdl"
-            config.write_text(config.read_text().replace('step "draft"', 'step "choose" recipient="agent" instructions="steps/draft.md"\nstep "draft"'))
+            config.write_text(config.read_text().replace('step "draft"', 'step "choose" recipient="agent" instructions="steps/choose.md"\nstep "draft"'))
+            (skill / "steps/choose.md").write_text("Select the audience the user named.")
+            (skill / "SKILL.md").write_text(entry_document(name, "Prepare a post.", ["choose", "draft"]))
             for key in ("step:choose", "step:draft", "final"):
                 approve(draft(key, "Pass the checked output to the agent."))
             template = skill / "templates/result.md"

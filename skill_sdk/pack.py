@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import stat
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -244,7 +245,7 @@ def _build(source, output, python, expected_inventories=None, expected_root=None
                 raise ValueError(f"Missing skill entry scripts/{name}.sh")
             _install_wheels(runtime / "bin/python3.13", folder, stage / "vendor" / name / version)
             files.update({f"packs/{name}/{version}/{k}": v for k, v in source_files.items()})
-        manifest = {"schema": 1, "platform": "macos-arm64", "python": PYTHON_VERSION, "root": root,
+        manifest = {"standalone": bool(root), "schema": 1, "platform": "macos-arm64", "python": PYTHON_VERSION, "root": root,
                     "skills": list(graph), "files": {}}
         with zipfile.ZipFile(stage / "archive.zip", "w") as archive:
             for name, path in sorted(files.items()):
@@ -355,7 +356,6 @@ def _install_locked(archive, project, base, stage):
     sdk_hashes = subset("sdk/")
     sdk_id = tree_digest(sdk_hashes)
     sdk_target = base / "sdk" / sdk_id
-    sdk_target.parent.mkdir(exist_ok=True)
     root = manifest["root"]
     skills = [tuple(_component(x) for x in item) for item in manifest["skills"]]
     if root is not None and tuple(root) not in skills:
@@ -368,6 +368,7 @@ def _install_locked(archive, project, base, stage):
                 raise ValueError(f"Unmanaged agent skill link at {link}")
         elif link.exists():
             raise ValueError(f"Existing agent skill at {link}")
+    standalone = bool(root and manifest.get("standalone"))
     prepared = []
     for name, version in skills:
         folder = stage / "packs" / name / version
@@ -380,7 +381,7 @@ def _install_locked(archive, project, base, stage):
             if (target / ".content-sha256").read_text().strip() != tree_digest(expected):
                 raise ValueError(f"Version {name} {version} already has different contents")
             # The entry point is wrapped at install, so compare its preserved source.
-            if f"scripts/{name}.py" in expected:
+            if f"scripts/{name}.py" in expected and (target / "scripts/.source.py").exists():
                 expected["scripts/.source.py"] = expected.pop(f"scripts/{name}.py")
             _verify_existing(target, expected)
             shell_entry = target / "scripts" / (name + ".sh")
@@ -390,7 +391,11 @@ def _install_locked(archive, project, base, stage):
         _install_wheels(python, folder, folder / ".vendor")
         (folder / ".content-sha256").write_text(tree_digest(expected))
         entry = folder / "scripts" / (name + ".py")
-        if entry.is_file():
+        shell_entry = folder / "scripts" / (name + ".sh")
+        portable = standalone
+        if portable:
+            shutil.copytree(stage / "python", folder / ".runtime", copy_function=os.link, symlinks=True)
+        if entry.is_file() and not portable:
             entry.rename(entry.parent / ".source.py")
             entry.write_text("import runpy, sys\nfrom pathlib import Path\n"
                              "skill = Path(__file__).resolve().parents[1]\n"
@@ -399,18 +404,22 @@ def _install_locked(archive, project, base, stage):
         shell_entry = folder / "scripts" / (name + ".sh")
         if not shell_entry.exists():
             shell_entry.write_text(LEGACY_SHELL_ENTRY)
-        (folder / ".sdk-revision").write_text(sdk_id)
+        if not portable:
+            (folder / ".sdk-revision").write_text(sdk_id)
         for script in (folder / "scripts").rglob("*.sh"):
             script.chmod(0o755)
         prepared.append((folder, target))
-    if (base / "python").exists():
-        _verify_existing(base / "python", runtime_hashes)
-    else:
-        (stage / "python").rename(base / "python")
-    if sdk_target.exists():
-        _verify_existing(sdk_target, sdk_hashes)
-    else:
-        (stage / "sdk").rename(sdk_target)
+    if root and len(skills) > 1:
+        root_folder = stage / "packs" / root[0] / root[1]
+        if (root_folder / ".runtime").is_dir():
+            for child, revision in skills:
+                if [child, revision] == root:
+                    continue
+                folder = base / "packs" / child / revision
+                if not folder.exists():
+                    folder = stage / "packs" / child / revision
+                shutil.copytree(folder, root_folder / "dependencies" / child / revision,
+                                copy_function=os.link, symlinks=True, ignore=shutil.ignore_patterns("dependencies"))
     for folder, target in prepared:
         target.parent.mkdir(parents=True, exist_ok=True)
         folder.rename(target)
@@ -419,8 +428,18 @@ set -eu
 base=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 exec "$base/python/bin/python3" -IB -c 'import sys; sys.path.insert(0,sys.argv.pop(1)); from skill_sdk.@MODULE@ import main; raise SystemExit(main())' "$base/sdk/@SDK@" "$@"
 """).replace("@SDK@", sdk_id)
-    for command, module in (("sdk", "cli"), ("review-host", "review_host")):
-        _atomic(base / "bin" / command, launcher.replace("@MODULE@", module), executable=True)
+    if not standalone:
+        sdk_target.parent.mkdir(exist_ok=True)
+        if (base / "python").exists():
+            _verify_existing(base / "python", runtime_hashes)
+        else:
+            (stage / "python").rename(base / "python")
+        if sdk_target.exists():
+            _verify_existing(sdk_target, sdk_hashes)
+        else:
+            (stage / "sdk").rename(sdk_target)
+        for command, module in (("sdk", "cli"), ("review-host", "review_host")):
+            _atomic(base / "bin" / command, launcher.replace("@MODULE@", module), executable=True)
     if root:
         name, version = root
         target = base / "packs" / name / version

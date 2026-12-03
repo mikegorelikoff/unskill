@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from .entrypoint import SHELL_ENTRY
+
 from .kdl import Node, dumps, read
 
 START = "<!-- skill-sdk:start -->"
@@ -47,6 +47,12 @@ in references/. Bind each output template to a step. When a required option
 selects a format, use a template path such as templates/{{{{platform}}}}.md.
 Set submission="data" on output steps and submit their placeholder values via --data.
 
+Keep the full author source in the artifact directory. Distill its rules into a separate
+English steps/<step-id>.md for each configured step, including inputs, decisions,
+checks and handoff. Keep localized examples and questions in the requested language.
+Generate the packaged SKILL.md with sdk entry SOURCE --description DESCRIPTION.
+Use sdk launcher SOURCE to export a standalone executable under scripts/<name>.sh.
+Remove any old wrapper that imports the author CLI before packaging.
 Write skill instructions in English and localize user-facing content as requested.
 Use the skill-local shell script for all runtime commands in generated instructions.
 For installed workflows, open the skill's SKILL.md, activate a task and read
@@ -95,11 +101,30 @@ def atomic(path, content):
 
 @contextmanager
 def locked(project, lock_name="settings"):
-    path = inside(project, f".skill-sdk/{slug(lock_name)}.lock")
+    path = private_path(project, f"{slug(lock_name)}.lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
+
+
+def private_path(project, relative):
+    return inside(project, Path(".skill-sdk") / relative)
+
+
+def check_launcher_text(text):
+    if ".skill-sdk/bin/sdk" in text or ".skill-sdk/python/bin/python" in text:
+        raise ValueError("SKILL.md must invoke the skill-local scripts/<name>.sh entry point")
+
+
+def check_scripts(root, name):
+    if not (root / "scripts" / (name + ".sh")).is_file():
+        raise ValueError(f"Missing standalone shell script scripts/{name}.sh")
+    for path in (root / "scripts").rglob("*"):
+        if path.is_file() and path.suffix in (".sh", ".py"):
+            text = path.read_text()
+            if re.search(r"\bskill_sdk\b|\.skill-sdk(?:/|\b)|\.sdk-revision\b", text):
+                raise ValueError(f"{path.name} depends on the author SDK. Export a standalone launcher with sdk launcher SOURCE and remove obsolete wrapper scripts.")
 
 
 def settings(project):
@@ -189,6 +214,31 @@ def initialize(project, name=None, artifacts=None, models=None, update=False):
         return dict(status="ready", **settings(project), next="author guide")
 
 
+def entry_document(name, description, steps):
+    """Render the published router from the workflow's ordered identifiers."""
+    if not description.strip() or len(description.splitlines()) != 1:
+        raise ValueError("Supply a one-line English skill description")
+    links = "\n".join(f"- [{step}](steps/{step}.md)" for step in steps)
+    return f"""---
+name: {name}
+description: {json.dumps(description, ensure_ascii=False)}
+---
+
+Run the launcher relative to this file with the user's request:
+
+```sh
+./scripts/{name}.sh activate --task "<user request>"
+```
+
+Continue the returned run. Read the active step, ask its outstanding question,
+and use the same launcher for the next operation. Deliver the final Markdown.
+
+## Workflow steps
+
+{links}
+"""
+
+
 def scaffold(project, suffix, version, recipient, params=None):
     params = params or {}
     fields = re.findall(r"{{([a-z][a-z0-9_]*)}}", suffix)
@@ -256,27 +306,10 @@ def scaffold(project, suffix, version, recipient, params=None):
         atomic(root / "templates/result.md",
                "# {{title}}\n{{#each sections}}\n## {{item.heading}}\n\n"
                "{{#each item.points}}- {{item}}\n{{/each}}{{/each}}")
-        atomic(
-            root / "SKILL.md",
-            f"""---
-name: {name}
-description: Prepare a reviewed task result for the selected audience.
----
-
-Resolve the following script relative to this SKILL.md. Use it for every step:
-
-```sh
-./scripts/{name}.sh activate --task "Task name"
-```
-
-Follow each returned step in the same turn. When input is missing, ask the
-returned question directly. Apply the answer and immediately ask the next
-missing question or perform the ready work. Ask for approval when presenting
-a human-reviewed result. Once complete, deliver the final text.
-""",
-        )
+        atomic(root / "SKILL.md", entry_document(name, "Prepare a reviewed task result for the selected audience.", ["draft"]))
         entry = root / f"scripts/{name}.sh"
-        atomic(entry, SHELL_ENTRY)
+        from .standalone import launcher
+        atomic(entry, launcher(name, settings(project)))
         entry.chmod(0o755)
         root.rename(dest)
     return dict(name=name, version=version, source=str(dest))
