@@ -12,10 +12,10 @@ project_dir="$PWD"
 stage=$(mktemp -d)
 (
   cd "$stage"
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/07d15683d26f8be280fb5672c7832d436f5f5293/install.sh" -o install.sh
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/07d15683d26f8be280fb5672c7832d436f5f5293/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
-  echo "0f8494ead9825568a49dce7eae93d994d2f173cc7e098fa58b59d9e707fa07a8  install.sh" | shasum -a 256 -c -
-  echo "c62ef53cbe2100292d5526b7c715f717a9dc5415cdd380d7ed22ab23a15312b5  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/a128d385e42300569bf027f4837142dc409163cb/install.sh" -o install.sh
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/a128d385e42300569bf027f4837142dc409163cb/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
+  echo "9f4e25bac4d0c4b62fcbaa3f49d7c7dc6d44bd27509d6c4d37e784a6d0cbf6c2  install.sh" | shasum -a 256 -c -
+  echo "4b789afead46972440dcdbbbe7d544ceba96bded53f46bb3dd5416e785364484  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
   /bin/sh install.sh "$project_dir"
 )
 ```
@@ -35,7 +35,7 @@ Initialization creates `sdk.kdl` and adds a managed section to `AGENTS.md`. The 
 
 ## 3. Start a skill
 
-Offer to start the first brief. If the user agrees, run `.skill-sdk/bin/sdk author guide` and ask the question it returns. Show each pending version in the current chat. Wait for an explicit reply and record it using the decision arguments returned by the CLI.
+If the user asked to create a skill, immediately run `.skill-sdk/bin/sdk author guide` and ask the question it returns. Show each pending version in the current chat. Wait for an explicit review decision on that version and record it using the returned arguments. In the same turn follow the next instruction, ask the next unanswered question directly, or deliver the finished result.
 
 ## Upgrade an existing project
 
