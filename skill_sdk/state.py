@@ -97,9 +97,10 @@ def _source_contract(step):
 
 
 class State(FrozenConflicts):
-    def __init__(self, db: Path, *, host_owned=False):
+    def __init__(self, db: Path, *, host_owned=False, chat_owned=False):
         self.db = Path(db)
         self.host_owned = host_owned
+        self.chat_owned = chat_owned
         self.db.parent.mkdir(parents=True, exist_ok=True)
         with self._connection() as conn:
             conn.executescript(_SCHEMA + CONFLICT_SCHEMA)
@@ -368,7 +369,7 @@ class State(FrozenConflicts):
 
     def host_decide(self, run_id, step_id, revision, decision, *, message_id, client, sha256, reason=''):
         """Private host entry point; host authenticates the event and owns DB and executable."""
-        if not self.host_owned or not client or not message_id:
+        if not (self.host_owned or (self.chat_owned and client == "chat")) or not client or not message_id:
             raise StateError('trusted host required')
         with self._connection(True) as conn:
             run = self._run(conn, run_id)
@@ -391,7 +392,7 @@ class State(FrozenConflicts):
             return self._snapshot(conn, run_id)
 
     def _verified(self, conn, candidate):
-        if not self.host_owned or candidate['state'] != 'frozen':
+        if not (self.host_owned or self.chat_owned) or candidate['state'] != 'frozen':
             raise StateError('trusted host with a frozen section required')
         receipt = conn.execute("SELECT 1 FROM receipts JOIN events ON events.id=receipts.event "
                                "WHERE receipts.run=? AND receipts.step=? AND receipts.revision=? "

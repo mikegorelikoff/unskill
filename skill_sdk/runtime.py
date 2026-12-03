@@ -19,7 +19,7 @@ class Runtime:
 
             self.state = HostStateClient(socket_path)
         else:
-            self.state = State(inside(project, ".skill-sdk/runs.sqlite3"))
+            self.state = State(inside(project, ".skill-sdk/runs.sqlite3"), chat_owned=True)
 
     def pack(self, name, version=None):
         from .pack import resolve
@@ -76,7 +76,11 @@ class Runtime:
         if snap["status"] == "pending":
             c = snap["candidate"]
             base.update(candidate=c, recipient=step["recipient"], logs=f"journal {run}")
-            if step["recipient"] == "human":
+            if step["recipient"] == "human" and not os.environ.get("SKILL_SDK_RUN_SOCKET"):
+                base["review_in"] = "chat"
+                base["after_explicit_reply"] = ["chat-review",run,step_id,str(c["revision"]),
+                    "accept","--sha256",c["sha256"],"--reply","<user reply>"]
+            elif step["recipient"] == "human":
                 base["host_review"] = dict(
                     tool="skill_run_review",
                     arguments=dict(

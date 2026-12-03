@@ -1,12 +1,15 @@
 """Version-bound OKF authoring. Local frontmatter is a projection of host decisions."""
 from hashlib import sha256
 import json
+import os
+import uuid
 from pathlib import Path
 import re
 import sys
 
 from .project import atomic, inside, locked, settings, slug
 from .review_client import current, digest, lookup
+from .review_host import ReviewLedger
 
 
 KINDS = {
@@ -91,15 +94,40 @@ def presentation(key, meta, body):
     return "\n\n".join(parts)
 
 
+def hosted():
+    return bool(os.environ.get("SKILL_SDK_REVIEW_SOCKET") or os.environ.get("SKILL_SDK_RUN_SOCKET"))
+
+
+def ledger(root):
+    root.mkdir(parents=True, exist_ok=True)
+    return ReviewLedger(inside(root, ".chat-reviews.sqlite3"))
+
+
+def receipt(root, key, sha):
+    ref = subject(root, key)
+    if hosted():
+        return current(ref) if sha is None else lookup(ref, sha)
+    return ledger(root).receipt(ref, sha)
+
+
+def review_prompt(skill, key, subject_id, display, action):
+    if hosted():
+        return {"mcp_tool":"skill_review", "arguments":{"action":action,
+                "subject":subject_id, "text":display}}
+    return {"text":display, "review_in":"chat",
+            "after_explicit_reply":["author","chat-review",skill,key,action,
+                                    "--sha256",digest(display),"--reply","<user reply>"]}
+
+
 def approved(root, key, seen=None):
     seen = set() if seen is None else seen
     if key in seen:
         raise ValueError("Circular document link")
     meta, text = load(root, key)
     display = presentation(key, meta, text)
-    receipt = lookup(subject(root, key), digest(display))
-    if not receipt:
-        raise ValueError(f"Waiting for trusted user approval of {key} v{meta['revision']}")
+    proof = receipt(root, key, digest(display))
+    if not proof:
+        raise ValueError(f"Waiting for user approval of {key} v{meta['revision']}")
     keys = [r["key"] for r in meta.get("inputs", [])]
     if reconciliation_refs(root,key,dependencies(key, keys)) != keys:
         raise ValueError(f"Incomplete dependency pins for {key}")
@@ -107,7 +135,7 @@ def approved(root, key, seen=None):
         current = approved(root, parent["key"], seen | {key})
         if (parent["event"], parent["sha256"]) != (current["message_id"], current["sha256"]):
             raise ValueError(f"Changed basis {parent['key']}: reconcile {key} again")
-    return receipt
+    return proof
 
 
 def dependencies(key, refs):
@@ -148,8 +176,8 @@ def draft(root, key, title, body, refs):
     old_meta = None
     if inside(root, filename(key)).exists():
         old_meta, old_body = load(root, key)
-        if current(subject(root, key)):
-            raise ValueError("Explicit host unfreeze is required before editing an approved document")
+        if receipt(root, key, None) or (not hosted() and old_meta.get("status") == "stable"):
+            raise ValueError("Explicit unfreeze is required before editing an approved document")
     refs = dependencies(key,refs)
     refs = reconciliation_refs(root,key,refs)
     inputs = []
@@ -278,18 +306,47 @@ def handle(args):
         meta, text = load(root, key)
         display = presentation(key, meta, text)
         keyref = subject(root, key)
-        proof = lookup(keyref, digest(display))
-        if op == "finalize":
+        proof = receipt(root, key, digest(display))
+        action = "unfreeze" if op == "unfreeze" else "approve"
+        if op == "chat-review":
+            if hosted():
+                raise ValueError("This project is using hosted review")
+            if args.sha256 != digest(display) or not args.reply.strip():
+                raise ValueError("Present the current version and collect an explicit reply")
+            action = args.decision
+            store = ledger(root)
+            if not proof and meta.get("status") == "stable" and meta.get("verified",{}).get("by") != "human:chat":
+                raise ValueError("This version already has an external approval; preserve its original record")
+            if action == "approve":
+                keys = [r["key"] for r in meta["inputs"]]
+                if reconciliation_refs(root,key,dependencies(key,keys)) != keys:
+                    raise ValueError("Reconcile all dependencies first")
+                for ref in meta["inputs"]:
+                    parent = approved(root,ref["key"])
+                    if (parent["message_id"],parent["sha256"]) != (ref["event"],ref["sha256"]):
+                        raise ValueError("Basis changed; update the draft before approval")
+            if action == "unfreeze" or not proof:
+                candidate = store.prepare(keyref,display,action)
+                store.decide(candidate,action,str(uuid.uuid4()),"chat",args.reply)
+            if action == "unfreeze":
+                history = inside(root, Path(".history") / key.replace(":", "-") / str(meta["revision"]))
+                write(history,key,meta,text)
+                meta.update(status="draft",revision=meta["revision"]+1)
+                display = presentation(key,meta,text)
+                meta.pop("verified",None)
+                meta.pop("receipt",None)
+                write(root,key,meta,text)
+                log_event(root,".decision-log",key,meta,{"action":"unfreeze","reply":args.reply})
+            proof = receipt(root,key,digest(display))
+        if op == "finalize" or (op == "chat-review" and action == "approve"):
             proof = approved(root, key)
             meta.update(status="stable", verified={"by": "human:" + proof["client"], "at": proof["at"]},
                         receipt=proof["message_id"])
             write(root, key, meta, text)
             log_event(root, ".decision-log", key, meta, {"action":"approved", "receipt":proof["message_id"]})
-        action = "unfreeze" if op == "unfreeze" else "approve"
         return {"key": key, "revision": meta["revision"], "status": "frozen" if proof else "pending",
                 "path": str(root / filename(key)), "words": len(text.split()),
-                "sha256": digest(display), "mcp_tool": "skill_review",
-                "arguments": {"action": action, "subject": keyref, "text": display}}
+                "sha256": digest(display), **review_prompt(args.skill,key,keyref,display,"approve" if op=="chat-review" else action)}
 
 
 def register(commands):
@@ -316,6 +373,13 @@ def register(commands):
             for field in ("before", "after", "value-source", "effect"):
                 p.add_argument("--"+field, required=True)
         p.set_defaults(handler=handle)
+    chat = sub.add_parser("chat-review")
+    chat.add_argument("skill")
+    chat.add_argument("key")
+    chat.add_argument("decision",choices=("approve","unfreeze"))
+    chat.add_argument("--sha256",required=True)
+    chat.add_argument("--reply",required=True)
+    chat.set_defaults(handler=handle)
     for name in ("draft", "assemble", "show", "finalize", "unfreeze"):
         p = sub.add_parser(name)
         p.add_argument("skill")
@@ -354,8 +418,7 @@ def build_handoff(project, source, required=True):
         try:
             proof = approved(root,key)
         except ValueError as exc:
-            if required and str(exc).startswith("Waiting for trusted user approval of package"):
-                return {"status":"pending","mcp_tool":"skill_review","arguments":{
-                    "subject":subject(root,key),"text":presentation(key,inventory_meta,body),"action":"approve"}}
+            if required and str(exc).startswith("Waiting for user approval of package"):
+                return {"status":"pending", **review_prompt(spec["name"],key,subject(root,key),presentation(key,inventory_meta,body),"approve")}
             raise
     return {"package": spec["name"], "contracts": records, "files": inventory, "receipt": proof["message_id"]}

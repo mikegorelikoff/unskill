@@ -87,7 +87,7 @@ class FrozenConflicts:
 
     def host_resolve_conflict(self, run_id, conflict_id, left_revision, right_revision,
                               explanation, *, message_id, client):
-        if not self.host_owned or not client or not message_id:
+        if not (self.host_owned or (self.chat_owned and client == "chat")) or not client or not message_id:
             raise ValueError('Trusted host required for reconciliation')
         if not isinstance(explanation, str) or not explanation.strip():
             raise ValueError('A user explanation is required')

@@ -1,6 +1,7 @@
 """Public SDK and skill-local command line."""
 
 import argparse
+import uuid
 import json
 from contextlib import nullcontext
 from pathlib import Path
@@ -113,11 +114,24 @@ def command_parser(default_skill):
     sub.add_argument("revision", type=int)
     sub.add_argument("decision", choices=("accept", "reject"))
     sub.add_argument("--reason", default="")
+    chat = cmds.add_parser("chat-review", help="record an explicit chat reply for the displayed revision")
+    chat.add_argument("run")
+    chat.add_argument("step")
+    chat.add_argument("revision",type=int)
+    chat.add_argument("decision",choices=("accept","reject","unfreeze"))
+    chat.add_argument("--sha256",required=True)
+    chat.add_argument("--reply",required=True)
     conflict = cmds.add_parser(
         "conflict", help="flag or inspect conflicts between frozen section versions"
     )
     ops = conflict.add_subparsers(dest="conflict_action", required=True)
     ops.add_parser("list").add_argument("run")
+    resolve = ops.add_parser("resolve")
+    resolve.add_argument("run")
+    resolve.add_argument("conflict_id")
+    resolve.add_argument("left_revision",type=int)
+    resolve.add_argument("right_revision",type=int)
+    resolve.add_argument("--reply",required=True)
     flag = ops.add_parser("flag")
     flag.add_argument("run")
     for side in ("left", "right"):
@@ -296,12 +310,24 @@ def execute(a):
             return rt.submit(
                 a.run, a.step, data=json.loads(local_path(project, a.data).read_bytes())
             )
+        if cmd == "chat-review":
+            if not getattr(rt.state,"chat_owned",False) or not a.reply.strip():
+                raise ValueError("An explicit reply in the local chat is required")
+            event = uuid.uuid5(uuid.NAMESPACE_URL,json.dumps([a.run,a.step,a.revision,a.sha256,a.decision,a.reply]))
+            rt.state.host_decide(a.run,a.step,a.revision,a.decision,message_id=str(event),
+                                 client="chat",sha256=a.sha256,reason=a.reply)
+            return rt.context(a.run)
         if cmd == "review":
             rt.state.review(a.run, a.step, a.revision, a.decision, a.reason)
             return rt.context(a.run)
         if cmd == "conflict":
             if a.conflict_action == "list":
                 return rt.state.conflicts(a.run)
+            if a.conflict_action == "resolve":
+                if not getattr(rt.state,"chat_owned",False):
+                    raise ValueError("Use the configured review host for this run")
+                return rt.state.host_resolve_conflict(a.run,a.conflict_id,a.left_revision,a.right_revision,
+                          a.reply,message_id=str(uuid.uuid4()),client="chat")
             return rt.state.flag_conflict(
                 a.run,
                 a.left_step,

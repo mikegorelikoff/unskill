@@ -25,8 +25,11 @@ stories to both. Write the full author source (about 12,000 words), review
 each proposed placeholder independently, then agree on the map, step contracts,
 final response contract and package inventory. Use `author guide KEY` for the
 current stage. Cite the conflicting excerpts and request reconciliation when
-two requirements disagree. Invoke the MCP tool and exact arguments returned
-by the CLI for human decisions, then finalize the reviewed artifact.
+two requirements disagree. For human decisions, show the full version in this chat and wait for the user.
+When they explicitly approve it, execute the returned after_explicit_reply arguments
+with their actual words. For edits, revise the draft and show the new version.
+Use action unfreeze with the user's explicit permission to reopen accepted text.
+When a host is explicitly configured, use its returned review tool.
 
 For installed workflows, open the skill's SKILL.md, activate a task and read
 the current step. Show the question followed by `menu_markdown` verbatim, including
