@@ -12,10 +12,10 @@ project_dir="$PWD"
 stage=$(mktemp -d)
 (
   cd "$stage"
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/cbade8b7d132296034710bb64f17c1ebde21917b/install.sh" -o install.sh
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/cbade8b7d132296034710bb64f17c1ebde21917b/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
-  echo "2761cb4e6a2a333c75feb3d05568611b2f358a470e981fc7bff2dcd0e1914fff  install.sh" | shasum -a 256 -c -
-  echo "90f024c3bb422d6dc7cf028b2c7754750f196302b3ff535ef94e0404a96fbf2a  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/095f9146937de854101576eeeab61ccf1f3cbda0/install.sh" -o install.sh
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/095f9146937de854101576eeeab61ccf1f3cbda0/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
+  echo "3195c6d38f39c9bd5f3934711925af33cbc0394626d48f8acf5928ac912bba2e  install.sh" | shasum -a 256 -c -
+  echo "167247b50c0491b67dff99f184cb17af9565a0ee25028b015b5be2e316516254  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
   /bin/sh install.sh "$project_dir"
 )
 ```
@@ -51,3 +51,25 @@ review. After the map, use `author guide decomposition` to connect selected
 stories to ordered steps and template values. The build compares those decisions
 with the actual configuration and files. Earlier published skill packages keep
 their version until you rebuild and reinstall a new package.
+
+### Export an existing workflow with 0.2.2
+
+Keep the approved long-form source in the artifact directory. Put the executable
+instructions for each step in English in its own `steps/<step-id>.md`. Preserve
+localized questions, output templates, and examples in their intended languages.
+
+From the author project, render the compact router and standalone script to
+temporary files, inspect them, then replace the corresponding package files.
+For example, with `source_dir=skills/studio-post`:
+
+```sh
+staging=$(mktemp -d)
+.skill-sdk/bin/sdk entry "$source_dir" --description "Prepare a post for the selected audience." > "$staging/SKILL.md"
+.skill-sdk/bin/sdk launcher "$source_dir" > "$staging/studio-post.sh"
+```
+
+Keep the executable bit on the shell script. Remove the obsolete Python CLI
+wrapper, update the skill version and run `check`, `author handoff`, and `build`.
+The exported shell script contains its workflow implementation. The macOS
+installer supplies a private Python interpreter in the skill directory.
+A copied installed skill includes that interpreter and its pinned dependencies.
