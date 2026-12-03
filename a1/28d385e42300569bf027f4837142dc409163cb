@@ -1,0 +1,27 @@
+install.sh
+  s_770c18a2cab7ef::t_a46d2370409993 6
+skill_sdk/author.py
+  s_770c18a2cab7ef::t_3afe0d311aa83c 118-119,124-139,365-371
+skill_sdk/project.py
+  s_770c18a2cab7ef::t_05122303131e17 19-23,255-258
+skill_sdk/runtime.py
+  s_770c18a2cab7ef::t_bd99d710e8ab10 74,79-82,225
+tests/test_chat_review.py
+  s_770c18a2cab7ef::t_71672e08f18323 35-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a128d385e42300569bf027f4837142dc409163cb",
+  "prompts": {},
+  "sessions": {
+    "s_770c18a2cab7ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c8a-2142-7670-827b-dc9efdbd473f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Mihail Gorelikov <215685653+mikegorelikoff@users.noreply.github.com>"
+    }
+  }
+}
