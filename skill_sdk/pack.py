@@ -236,7 +236,7 @@ def _build(source, output, python, expected_inventories=None, expected_root=None
                 if approved.keys() != source_files.keys():
                     raise ValueError(f"Packaged files differ from approved inventory for {name} {version}")
                 checked_hashes.update({f"packs/{name}/{version}/{k}": value for k, value in approved.items()})
-            load_workflow(folder)
+            load_workflow(folder, authoring=True)
             if f"scripts/{name}.py" not in source_files:
                 raise ValueError(f"Missing skill entry scripts/{name}.py")
             _install_wheels(runtime / "bin/python3.13", folder, stage / "vendor" / name / version)

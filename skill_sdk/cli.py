@@ -202,7 +202,7 @@ def execute(a):
     if cmd == "create":
         return scaffold(project, a.suffix, a.version, a.recipient, dict(a.param))
     if cmd == "check":
-        spec = workflow.load(local_path(project, a.source))
+        spec = workflow.load(local_path(project, a.source), authoring=True)
         workflow.customization(project, local_path(project, a.source), spec)
         return dict(
             name=spec["name"],

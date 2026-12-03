@@ -241,6 +241,14 @@ class Runtime:
             changes=changes,
             values=values,
         )
+        if pattern := step.props.get("template"):
+            path = wf.template_path(pattern, values)
+            try:
+                result["output_template"] = {"path":path, "text":wf.material(root,path),
+                    "submit_with":"--data"}
+            except ValueError as exc:
+                result["issues"].append(str(exc))
+                result["status"] = "blocked"
         if snap.get("candidate"):
             result["candidate"] = snap["candidate"]
         return result
@@ -343,12 +351,14 @@ class Runtime:
             raise ValueError(f"Cannot submit while {ctx['status']}")
         root, spec = self.pack(ctx["skill"], ctx["version"])
         step = spec["steps"][expected_step]
+        if data is None and (step.props.get("submission") == "data" or wf.SELECTOR.search(step.props.get("template",""))):
+            raise ValueError("This step selects an output template. Submit its placeholder values with --data")
         if data is not None:
             if not isinstance(data, dict) or "template" not in step.props:
                 raise ValueError("Result data requires an object and a step template")
-            text = wf.render(
-                wf.material(root, step.props["template"]), {**ctx["values"], **data}
-            )
+            if not ctx.get("output_template"):
+                raise ValueError("Selected output template is unavailable")
+            text = wf.render(ctx["output_template"]["text"], {**data, **ctx["values"]})
         issues = ctx["issues"] + wf.verify(text, step)
         hook_name = step.props.get("hook", "writer-submit-structure")
         if hook_name != "writer-submit-structure":

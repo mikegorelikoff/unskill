@@ -66,16 +66,20 @@ class ReviewLedger:
             return dict(subject=subject, version=version, sha256=sha, content=text, state="pending")
 
     def decide(self, candidate, action, msg_id, client, reason=""):
-        expected, new_state = ("pending", "frozen") if action == "approve" else ("frozen", "pending")
-        fields = candidate["subject"], candidate["version"], candidate["sha256"]
+        self.decide_batch([(candidate, action, msg_id)], client, reason)
+
+    def decide_batch(self, decisions, client, reason):
         with self.connection(write=True) as db:
-            cursor = db.execute("UPDATE sections SET state=?, version=version+? "
-                                "WHERE subject=? AND version=? AND sha256=? AND state=?",
-                                (new_state, int(action == "unfreeze"), *fields, expected))
-            if cursor.rowcount != 1:
-                raise ValueError("Review became stale. Present the current version again")
-            db.execute("INSERT INTO events(message_id,client,subject,version,sha256,decision,reason) "
-                       "VALUES(?,?,?,?,?,?,?)", (msg_id, client, *fields, action, reason))
+            for candidate, action, msg_id in decisions:
+                expected, new_state = ("pending", "frozen") if action == "approve" else ("frozen", "pending")
+                fields = candidate["subject"], candidate["version"], candidate["sha256"]
+                cursor = db.execute("UPDATE sections SET state=?, version=version+? "
+                                    "WHERE subject=? AND version=? AND sha256=? AND state=?",
+                                    (new_state, int(action == "unfreeze"), *fields, expected))
+                if cursor.rowcount != 1:
+                    raise ValueError("Review became stale. Present the current version again")
+                db.execute("INSERT INTO events(message_id,client,subject,version,sha256,decision,reason) "
+                           "VALUES(?,?,?,?,?,?,?)", (msg_id, client, *fields, action, reason))
 
     def receipt(self, subject, sha):
         with self.connection() as db:

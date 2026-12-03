@@ -188,21 +188,37 @@ def reconciliation_refs(root,key,refs):
     return refs
 
 
-def draft(root, key, title, body, refs):
+def draft(root, key, title, body, refs, *, whole_brief=False):
     if not title.strip() or not body.strip():
         raise ValueError("Title and content required")
     old_meta = None
     if inside(root, filename(key)).exists():
         old_meta, old_body = load(root, key)
-        if receipt(root, key, None) or (not hosted() and old_meta.get("status") == "stable"):
-            raise ValueError("Explicit unfreeze is required before editing an approved document")
+
     refs = dependencies(key,refs)
     refs = reconciliation_refs(root,key,refs)
     inputs = []
+    prior = {r["key"]: r for r in (old_meta or {}).get("inputs", [])}
     for ref in refs:
+        if whole_brief and kind(ref) == "section" and not receipt(root,ref,None):
+            meta, section = load(root,ref)
+            if meta["inputs"] or meta["status"] == "stable":
+                raise ValueError(f"{ref} requires review of its existing dependencies or receipt")
+            sha = digest(presentation(ref,meta,section))
+            pin = prior.get(ref, {})
+            event = pin.get("event") if pin.get("sha256") == sha else None
+            if not event or not event.startswith("brief-section-"):
+                event = "brief-section-" + str(uuid.uuid4())
+            inputs.append({"key":ref,"sha256":sha,"event":event})
+            continue
         proof = approved(root, ref)
         inputs.append({"key": ref, "sha256": proof["sha256"], "event": proof["message_id"]})
-    if old_meta and (title, body, inputs) == (old_meta["title"], old_body, old_meta["inputs"]):
+    unchanged = old_meta and (title, body, inputs) == (old_meta["title"], old_body, old_meta["inputs"])
+    if whole_brief and unchanged:
+        return old_meta
+    if old_meta and (receipt(root,key,None) or (not hosted() and old_meta.get("status") == "stable")):
+        raise ValueError("Explicit unfreeze is required before editing an approved document")
+    if unchanged:
         return old_meta
     meta = dict(type=KINDS[kind(key)], title=title, revision=(old_meta or {}).get("revision", 0)+1,
                 status="draft", inputs=inputs)
@@ -306,10 +322,9 @@ def handle(args):
             refs = dependencies(key, args.basis)
             blocks = []
             for ref in refs:
-                approved(root, ref)
                 meta, text = load(root, ref)
                 blocks.append(f"## {meta['title']}\n\n{text}")
-            draft(root, key, args.title, "\n\n".join(blocks), refs)
+            draft(root, key, args.title, "\n\n".join(blocks), refs, whole_brief=not hosted())
         elif op == "draft":
             if kind(key) == "conflict":
                 raise ValueError("Use reconcile to register the precise versions")
@@ -335,17 +350,27 @@ def handle(args):
             store = ledger(root)
             if not proof and meta.get("status") == "stable" and meta.get("verified",{}).get("by") != "human:chat":
                 raise ValueError("This version already has an external approval; preserve its original record")
+            decisions = []
             if action == "approve":
                 keys = [r["key"] for r in meta["inputs"]]
                 if reconciliation_refs(root,key,dependencies(key,keys)) != keys:
                     raise ValueError("Reconcile all dependencies first")
                 for ref in meta["inputs"]:
+                    if key == "brief" and kind(ref["key"]) == "section" and ref["event"].startswith("brief-section-") and not receipt(root,ref["key"],None):
+                        child, content = load(root,ref["key"])
+                        exact = presentation(ref["key"],child,content)
+                        if digest(exact) != ref["sha256"] or child["inputs"] or child["status"] == "stable" or proof:
+                            raise ValueError("Included section changed; assemble the current brief")
+                        candidate = store.prepare(subject(root,ref["key"]),exact,"approve")
+                        decisions.append((candidate,"approve",ref["event"]))
+                        continue
                     parent = approved(root,ref["key"])
                     if (parent["message_id"],parent["sha256"]) != (ref["event"],ref["sha256"]):
                         raise ValueError("Basis changed; update the draft before approval")
             if action == "unfreeze" or not proof:
                 candidate = store.prepare(keyref,display,action)
-                store.decide(candidate,action,str(uuid.uuid4()),"chat",args.reply)
+                decisions.append((candidate,action,str(uuid.uuid4())))
+                store.decide_batch(decisions,"chat",args.reply)
             if action == "unfreeze":
                 history = inside(root, Path(".history") / key.replace(":", "-") / str(meta["revision"]))
                 write(history,key,meta,text)
@@ -360,6 +385,17 @@ def handle(args):
             proof = approved(root, key)
             meta.update(status="stable", verified={"by": "human:" + proof["client"], "at": proof["at"]},
                         receipt=proof["message_id"])
+            if key == "brief":
+                for ref in meta["inputs"]:
+                    if not ref["event"].startswith("brief-section-"):
+                        continue
+                    child, content = load(root,ref["key"])
+                    record = approved(root,ref["key"])
+                    child.update(status="stable",receipt=record["message_id"],
+                                 verified={"by":"human:chat","at":record["at"]})
+                    write(root,ref["key"],child,content)
+                    log_event(root,".decision-log",ref["key"],child,{"action":"approved_in_brief",
+                              "receipt":ref["event"],"brief_receipt":proof["message_id"]})
             write(root, key, meta, text)
             log_event(root, ".decision-log", key, meta, {"action":"approved", "receipt":proof["message_id"]})
         result = {"key":key, "revision":meta["revision"], "status":"frozen" if proof else "pending",
@@ -417,7 +453,7 @@ def register(commands):
 def build_handoff(project, source, required=True):
     """Match the author-approved package inventory with today's source bytes."""
     from . import workflow
-    spec = workflow.load(source)
+    spec = workflow.load(source, authoring=True)
     if not required and not inside(project, "sdk.kdl").is_file():
         return None
     root = resource(project, spec["name"])

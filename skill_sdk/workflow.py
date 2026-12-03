@@ -1,5 +1,6 @@
 """Interpret installed KDL workflows and check their declared response contracts."""
 
+from itertools import product
 import re
 from string import ascii_uppercase
 from urllib.parse import quote
@@ -45,7 +46,31 @@ def material(root, rel):
     return path.read_bytes().decode()
 
 
-def load(root):
+SELECTOR = re.compile(r"{{\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*}}")
+
+
+def template_path(pattern, values):
+    return SELECTOR.sub(lambda match: slug(values[match[1]]), pattern)
+
+
+def template_variants(pattern, step, fields):
+    keys = list(dict.fromkeys(SELECTOR.findall(pattern)))
+    literal = SELECTOR.sub("", pattern)
+    if "{{" in literal or "}}" in literal:
+        raise ValueError(f"Invalid template path: {pattern}")
+    choices = []
+    for key in keys:
+        if key not in fields or key not in [arg(n) for n in of(step.children,"require")]:
+            raise ValueError(f"Template selector {key} must be a required field")
+        options = [slug(n.args[0]) for n in of(fields[key].children,"option") if n.args]
+        if not options:
+            raise ValueError(f"Declare options for template selector {key}")
+        choices.append(options)
+    for values in product(*choices):
+        yield template_path(pattern, dict(zip(keys,values)))
+
+
+def load(root, *, authoring=False):
     nodes = kdl.read(root / "config.kdl")
     name = slug(arg(unique(nodes, "name")))
     version = arg(unique(nodes, "version"))
@@ -77,12 +102,14 @@ def load(root):
             raise ValueError("Dependencies require a unique name and pinned version")
         deps[slug(d.args[0])] = d.args[1]
     final = unique(nodes, "final", True) or kdl.Node("final")
+    used_templates = set()
     for s, step in steps.items():
         p = step.props
         unknown = set(p) - {
             "recipient",
             "instructions",
             "template",
+            "submission",
             "hook",
             "question",
             "on_reject",
@@ -105,6 +132,8 @@ def load(root):
                 raise ValueError(
                     f"{s}: pass requires a child field and declared parent field"
                 )
+        if "submission" in p and (p["submission"] != "data" or not p.get("template")):
+            raise ValueError(f"{s}: submission must be data and requires a template")
         if p.get("recipient") not in ("agent", "human"):
             raise ValueError(f"{s}: handoff requires an agent or human recipient")
         if p.get("on_reject", s) not in list(steps)[: list(steps).index(s) + 1]:
@@ -114,22 +143,33 @@ def load(root):
         if not p.get("instructions"):
             raise ValueError(f"{s}: instructions required")
         try:
-            for path in [p["instructions"], p.get("template")]:
-                if path:
-                    material(root, path)
+            material(root,p["instructions"])
+            if "template" in p:
+                for path in template_variants(p["template"],step,fields):
+                    content = material(root,path)
+                    used_templates.add(inside(root,path))
+                    if authoring:
+                        validate_output_template(content,path)
             for ref in of(step.children, "reference") + of(
                 step.children, "perspective"
             ):
                 if not ref.props.get("optional"):
                     material(root, arg(ref))
                 if "template" in ref.props:
-                    material(root, ref.props["template"])
+                    content = material(root, ref.props["template"])
+                    if authoring:
+                        validate_output_template(content,ref.props["template"])
+                    used_templates.add(inside(root,ref.props["template"]))
         except ValueError as exc:
             raise ValueError(f"{s}: {exc}") from exc
         for req in of(step.children, "require"):
             if arg(req) not in fields:
                 raise ValueError(f"{s}: undefined required field {arg(req)}")
         check_contract(step)
+    if authoring:
+        for path in sorted((root / "templates").rglob("*.md")):
+            if path.resolve() not in used_templates:
+                raise ValueError(f"Unconnected output template {path.relative_to(root)}. Bind it to a step with template=, or move instructions to steps/ and source material to references/.")
     check_contract(final)
     order = [arg(n) for n in of(final.children, "include")] or list(steps)
     if len(order) != len(set(order)) or set(order) - set(steps):
@@ -150,7 +190,7 @@ def load(root):
 TAGS = re.compile(r"{{\s*(#each\s+[\w.]+|/each|[\w.]+)\s*}}")
 
 
-def render(template, values):
+def parse_template(template):
     """Parse template first, so data that looks like template syntax stays literal."""
     root, stack = [], []
     target = root
@@ -174,6 +214,19 @@ def render(template, values):
     if stack:
         raise ValueError("Missing /each")
 
+    return root
+
+
+def validate_output_template(content, path):
+    remainder = TAGS.sub("",content)
+    if "{{" in remainder or "}}" in remainder:
+        raise ValueError(f"{path}: invalid placeholder")
+    parts = parse_template(content)
+    if not any(not isinstance(part,str) for part in parts):
+        raise ValueError(f"{path}: declare the output structure with placeholders such as {{{{title}}}} and loops for lists")
+
+
+def render(template, values):
     def visit(parts, scope):
         output = []
         for part in parts:
@@ -196,7 +249,7 @@ def render(template, values):
                 raise ValueError(f"{part[1]} must be a scalar")
         return "".join(output)
 
-    return visit(root, values)
+    return visit(parse_template(template), values)
 
 
 def customization(project, root, spec):

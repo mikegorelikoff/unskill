@@ -23,8 +23,11 @@ final result. Ask the actual question in chat. Never wait for an "OK" to
 start the next step. Use details already supplied and ask one question at a time.
 Confirm the project-prefixed name, then use `author start`. On return, use
 `author status` and `author show` to recover the exact pending version.
-Draft and review each brief section individually, then assemble and review
-the whole brief. Write UX and architecture from that version. Link selected
+Draft brief sections and assemble the complete text with author assemble.
+An explicit approval of the complete displayed brief covers all included section
+versions. Record the original reply if that exact complete text was already
+approved in the conversation. Do not poll for approvals again to backfill a log.
+If coverage or text differs, show the change and ask about that difference. Write UX and architecture from that version. Link selected
 stories to both. Write the full author source (about 12,000 words), review
 each proposed placeholder independently, then agree on the map, step contracts,
 final response contract and package inventory. Use `author guide KEY` for the
@@ -34,6 +37,13 @@ When they explicitly approve it, execute the returned after_explicit_reply argum
 with their actual words. For edits, revise the draft and show the new version.
 Use action unfreeze with the user's explicit permission to reopen accepted text.
 When a host is explicitly configured, use its returned review tool.
+
+Write the actual output layout in templates/*.md. Use named placeholders
+for every variable value (including localized headings), and #each for repeated
+sections or list items. Put authoring instructions in steps/ and source facts
+in references/. Bind each output template to a step. When a required option
+selects a format, use a template path such as templates/{{{{platform}}}}.md.
+Set submission="data" on output steps and submit their placeholder values via --data.
 
 For installed workflows, open the skill's SKILL.md, activate a task and read
 the current step. Show the question followed by `menu_markdown` verbatim, including
@@ -218,12 +228,12 @@ def scaffold(project, suffix, version, recipient, params=None):
                     "recipient": recipient,
                     "instructions": "steps/draft.md",
                     "template": "templates/result.md",
+                    "submission": "data",
                     "hook": "writer-submit-structure",
                     "question": "Accept this version of the result?",
                 },
                 [
                     Node("require", ["audience"]),
-                    Node("heading", ["Result"], {"level": 2}),
                     Node("length", ["words"], {"min": 2}),
                 ],
             ),
@@ -232,13 +242,16 @@ def scaffold(project, suffix, version, recipient, params=None):
         atomic(root / "config.kdl", dumps(config))
         atomic(
             root / "customization.kdl",
-            "// Project defaults may be overridden with the customize command.\n",
+            "// Optional personal defaults. Leave a field unset to ask at run time.\n"
+            '// Example after the user chooses a default: field "audience" active="clients"\n',
         )
         atomic(
             root / "steps/draft.md",
-            "Prepare the result for this audience: {{audience}}.\n",
+            "Prepare the result for {{audience}}. Supply a title and an ordered list of sections, each with a heading and a list of points. Submit those values with --data.\n",
         )
-        atomic(root / "templates/result.md", "## Result\n\n{{body}}\n")
+        atomic(root / "templates/result.md",
+               "# {{title}}\n{{#each sections}}\n## {{item.heading}}\n\n"
+               "{{#each item.points}}- {{item}}\n{{/each}}{{/each}}")
         atomic(
             root / "SKILL.md",
             f"""---
