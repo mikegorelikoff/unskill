@@ -1,4 +1,6 @@
-# Human review host
+# Optional isolated review host
+
+Ordinary projects record explicit decisions in the current chat. The agent reports the reply and the project stores it alongside the revision. The following deployment is for teams that explicitly require independently authenticated decisions.
 
 The chat client launches the installed `.skill-sdk/bin/review-host` over MCP stdio. The SDK CLI uses a separate Unix socket to submit ordinary run operations and read receipts. Only the interactive MCP connection can record a human decision.
 

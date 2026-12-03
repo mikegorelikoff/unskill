@@ -15,7 +15,7 @@ Install unskill in this project using the guide below. Verify the downloads,
 then ask me one setup question at a time. When we're ready, ask me what
 I'd like my first skill to do.
 
-https://github.com/mikegorelikoff/unskill/blob/a891e60c41cef72452ad00db03688eb7d8960aa3/INSTALL.md
+https://github.com/mikegorelikoff/unskill/blob/main/INSTALL.md
 ```
 
 ## Try it with meeting notes
@@ -37,7 +37,7 @@ revision before we finish.
 | Resume an interrupted run | “Open my unfinished client update. Show me the exact draft I was reviewing and the question I still need to answer.” |
 | Share a skill | “Package my client-update skill for a teammate. Give me the installer and a prompt they can paste into a fresh project.” |
 
-Each run keeps the skill version it started with. You can revise a skill for next week while finishing this week's draft. For workflows that require a person's recorded approval, connect a review host so the reviewer can accept the exact text they saw. [Human review setup](REVIEW-HOST.md)
+Each run keeps the skill version it started with. You can revise a skill for next week while finishing this week's draft. When a skill asks for approval, read the draft and reply in the same chat. Your agent records the reply against that exact version. Ask for changes and it will show you the revised text before continuing.
 
 ## License
 

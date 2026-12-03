@@ -12,10 +12,10 @@ project_dir="$PWD"
 stage=$(mktemp -d)
 (
   cd "$stage"
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/a578e310810a893c244ca15b80ee284b57d74a06/install.sh" -o install.sh
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/a578e310810a893c244ca15b80ee284b57d74a06/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
-  echo "ae0e4a6672f4f16189299dbe6146282eb4e6f2fd96d5f7ddc41e951e34b17181  install.sh" | shasum -a 256 -c -
-  echo "81fd3a83ebbc1ce12581e7f912735506dcda97464070f396ab62b957457d5cb4  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/07d15683d26f8be280fb5672c7832d436f5f5293/install.sh" -o install.sh
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/07d15683d26f8be280fb5672c7832d436f5f5293/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
+  echo "0f8494ead9825568a49dce7eae93d994d2f173cc7e098fa58b59d9e707fa07a8  install.sh" | shasum -a 256 -c -
+  echo "c62ef53cbe2100292d5526b7c715f717a9dc5415cdd380d7ed22ab23a15312b5  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
   /bin/sh install.sh "$project_dir"
 )
 ```
@@ -35,4 +35,8 @@ Initialization creates `sdk.kdl` and adds a managed section to `AGENTS.md`. The 
 
 ## 3. Start a skill
 
-Offer to start the first brief. If the user agrees, run `.skill-sdk/bin/sdk author guide` and ask the question it returns. For a self-contained practice workflow with agent review, follow the README walkthrough. Human review requires a separately provisioned trusted host.
+Offer to start the first brief. If the user agrees, run `.skill-sdk/bin/sdk author guide` and ask the question it returns. Show each pending version in the current chat. Wait for an explicit reply and record it using the decision arguments returned by the CLI.
+
+## Upgrade an existing project
+
+Run the download and install block in the same project, then run `.skill-sdk/bin/sdk init` to refresh its managed instructions. Keep existing project settings and documents. Use `author status` and `author show` to resume a pending document at its current revision.
