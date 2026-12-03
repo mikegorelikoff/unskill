@@ -1,0 +1,19 @@
+INSTALL.md
+  s_770c18a2cab7ef::t_a9ca5c380421c0 15-18,38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8de4bee953683eac7a45b24d75d0224b6505beaf",
+  "prompts": {},
+  "sessions": {
+    "s_770c18a2cab7ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c8a-2142-7670-827b-dc9efdbd473f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Mihail Gorelikov <215685653+mikegorelikoff@users.noreply.github.com>"
+    }
+  }
+}
