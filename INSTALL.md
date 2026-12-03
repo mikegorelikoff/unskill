@@ -12,10 +12,10 @@ project_dir="$PWD"
 stage=$(mktemp -d)
 (
   cd "$stage"
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/939e99806be8e6fbd15275c763eeacac7dd7b9c5/install.sh" -o install.sh
-  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/939e99806be8e6fbd15275c763eeacac7dd7b9c5/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
-  echo "d0f7bcce1706187b242c620c79a87ecd186a0caa506d421798153bc410c18fbe  install.sh" | shasum -a 256 -c -
-  echo "d6041b56c8c23944fc434369a1088759f7b39be091cba0567d5a399d7dce1fee  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/325245ebb2cbef81aaed84e006c71775b1abee3c/install.sh" -o install.sh
+  curl -fsSL "https://raw.githubusercontent.com/mikegorelikoff/unskill/325245ebb2cbef81aaed84e006c71775b1abee3c/skill-sdk-macos-arm64.zip" -o skill-sdk-macos-arm64.zip
+  echo "3634f2d2cdd7f7d6c2be2fa268f046031ffb46059879f8ea5f8c9279e23c7790  install.sh" | shasum -a 256 -c -
+  echo "e06c7290d5e9e47cb12178c13f16faeca31625ac833751a8035d379f5ec5953f  skill-sdk-macos-arm64.zip" | shasum -a 256 -c -
   /bin/sh install.sh "$project_dir"
 )
 ```
@@ -40,3 +40,5 @@ If the user asked to create a skill, immediately run `.skill-sdk/bin/sdk author 
 ## Upgrade an existing project
 
 Run the download and install block in the same project, then run `.skill-sdk/bin/sdk init` to refresh its managed instructions. Keep existing project settings and documents. Use `author status` and `author show` to resume a pending document at its current revision.
+
+In version 0.2.0 new skills ship an executable POSIX Shell entry under `scripts/<skill-name>.sh`. When upgrading an existing authored skill, update its SKILL.md to call that local entry for activation and subsequent operations, increment its package version, and rebuild and reinstall it. For older packages with a custom Python entry, the new installer supplies a local shell wrapper. Published versions keep their original instructions.
